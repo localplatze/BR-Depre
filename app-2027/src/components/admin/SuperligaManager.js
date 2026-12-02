@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { database, onValue, ref, update } from '../../services/firebaseDatabase';
 
@@ -13,8 +13,7 @@ const PHASES = [
 const STAGES = [
   { id: '', label: 'Não conta' },
   { id: 'regular', label: 'Fase geral' },
-  { id: 'top8', label: 'Top 8' },
-  { id: 'secondary', label: 'X-Salada' },
+  { id: 'finals', label: 'Finais · Top 8 + X-Salada' },
 ];
 const PHASE_STATUS = [
   { id: 'pending', label: 'Aguardando' },
@@ -35,17 +34,17 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
   const [top8Ids, setTop8Ids] = useState([]);
   const [secondaryIds, setSecondaryIds] = useState([]);
   const [roundStages, setRoundStages] = useState({});
+  const [stagePickerRound, setStagePickerRound] = useState(null);
   const [phase, setPhase] = useState('regular');
   const [champions, setChampions] = useState({});
-  const [bracketSlots, setBracketSlots] = useState('');
-  const [byeCount, setByeCount] = useState('0');
-  const [pairingMode, setPairingMode] = useState('');
   const [secondaryWinner, setSecondaryWinner] = useState('');
 
   useEffect(() => {
     const stopLeague = onValue(ref(database, PATH), (snapshot) => {
       const value = snapshot.val() || {};
       setLeague(value);
+      const active = PHASES.find(({ id }) => normalizePhaseStatus(value[id]?.status) === 'active');
+      if (active) setPhase(active.id);
       const config = value.config || {};
       setCutoff(String(config.cutoffBrasileiraoRound || value.regular?.cutoffBrasileiraoRound || 30));
       setCurrentBrazilRound(String(value.regular?.currentBrasileiraoRound || 0));
@@ -54,9 +53,6 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
       setTop8Ids(asIds(value.top8?.participants));
       setSecondaryIds(asIds(value.secondary?.participants));
       setChampions(value.champions || {});
-      setBracketSlots(String(value.secondary?.config?.slots ?? ''));
-      setByeCount(String(value.secondary?.config?.byes ?? 0));
-      setPairingMode(value.secondary?.config?.pairingMode || '');
       setSecondaryWinner(value.secondary?.championUid || '');
       setLoading(false);
       setMessage('');
@@ -66,7 +62,7 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
       const nextRounds = Object.entries(value).map(([id, round]) => ({ id, ...round }))
         .sort((a, b) => Number(a.roundNumber || a.seqNumber || 0) - Number(b.roundNumber || b.seqNumber || 0));
       setRounds(nextRounds);
-      setRoundStages(Object.fromEntries(nextRounds.map((round) => [round.id, round.superligaStage || (round.tournaments?.includes?.('superliga') || round.tournamentConfig?.superliga?.enabled ? 'regular' : '')])));
+      setRoundStages(Object.fromEntries(nextRounds.map((round) => [round.id, normalizeStages(round.superligaStages ?? round.superligaStage ?? (round.tournaments?.includes?.('superliga') || round.tournamentConfig?.superliga?.enabled ? 'regular' : ''))])));
     }, () => setMessage('Não foi possível carregar as rodadas para vincular às etapas.'));
     return () => { stopLeague(); stopRounds(); };
   }, []);
@@ -93,33 +89,32 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
     const cutoffRound = Number(cutoff);
     const currentRound = Number(currentBrazilRound);
     const bonusValues = bonuses.map(Number);
-    const slots = Number(bracketSlots);
-    const byes = Number(byeCount);
     if (!Number.isInteger(cutoffRound) || cutoffRound < 1) { setMessage('Informe uma rodada de corte válida.'); return; }
     if (!Number.isInteger(currentRound) || currentRound < 0 || currentRound > cutoffRound) { setMessage('A rodada atual precisa estar entre 0 e a rodada de corte.'); return; }
     if (bonusValues.some((value) => !Number.isInteger(value) || value < 0 || value > 100)) { setMessage('Os bônus precisam ser números inteiros entre 0 e 100.'); return; }
     if (new Set([champions.winner, champions.runnerUp, champions.third].filter(Boolean)).size < [champions.winner, champions.runnerUp, champions.third].filter(Boolean).length) { setMessage('Campeão, vice e terceiro precisam ser jogadores diferentes.'); return; }
     if ([champions.winner, champions.runnerUp, champions.third].some((uid) => uid && !eligibleIds.has(uid))) { setMessage('O pódio precisa usar jogadores aptos da temporada.'); return; }
     if (['ready', 'active', 'complete'].includes(league.top8?.status) && top8Ids.filter((uid) => eligibleIds.has(uid)).length !== 8) { setMessage('Confirme exatamente oito classificados antes de liberar a Liga do Top 8.'); return; }
-    if (['ready', 'active', 'complete'].includes(league.secondary?.status) && (!pairingMode || !finalSecondaryIds.length || (finalSecondaryIds.length - byes) <= 0 || (finalSecondaryIds.length - byes) % 2 !== 0)) { setMessage('Defina participantes, um número compatível de folgas e o formato antes de liberar o X-Salada.'); return; }
+    if (['ready', 'active', 'complete'].includes(league.secondary?.status) && !finalSecondaryIds.length) { setMessage('Selecione os participantes aptos do X-Salada antes de liberar a fase de pontos corridos.'); return; }
     if (normalizePhaseStatus(league.regular?.status) === 'complete' && currentRound < cutoffRound) { setMessage('A fase geral só pode ser encerrada depois de concluir a rodada de corte.'); return; }
-    if (normalizePhaseStatus(league.regular?.status) === 'active' && (!eligiblePlayers.length || !Object.values(roundStages).includes('regular'))) { setMessage('Defina participantes aptos e vincule rodadas à fase geral antes de iniciar.'); return; }
+    if (normalizePhaseStatus(league.regular?.status) === 'active' && (!eligiblePlayers.length || !hasRoundStage(roundStages, 'regular'))) { setMessage('Defina participantes aptos e vincule rodadas à fase geral antes de iniciar.'); return; }
+    if (normalizePhaseStatus(league.top8?.status) === 'active' && !hasRoundStage(roundStages, 'top8')) { setMessage('Vincule pelo menos uma rodada à Liga do Top 8 antes de iniciar a fase.'); return; }
+    if (normalizePhaseStatus(league.secondary?.status) === 'active' && !hasRoundStage(roundStages, 'secondary')) { setMessage('Vincule pelo menos uma rodada ao X-Salada antes de iniciar a fase.'); return; }
     if (normalizePhaseStatus(league.top8?.status) === 'complete' && !champions.winner) { setMessage('Registre o campeão da Superliga antes de concluir o Top 8.'); return; }
     if (normalizePhaseStatus(league.secondary?.status) === 'complete' && (!secondaryWinner || !finalSecondaryIds.includes(secondaryWinner))) { setMessage('Registre como campeão um participante do X-Salada antes de concluir a etapa.'); return; }
-    if (pairingMode && !['single', 'homeAway'].includes(pairingMode)) { setMessage('Formato de confronto inválido.'); return; }
-    if (bracketSlots && (!Number.isInteger(slots) || slots < finalSecondaryIds.length || slots > eligiblePlayers.length)) { setMessage('As vagas do X-Salada devem comportar os participantes selecionados.'); return; }
-    if (!Number.isInteger(byes) || byes < 0 || byes > finalSecondaryIds.length || (bracketSlots && byes > slots)) { setMessage('Informe um número válido de folgas (byes).'); return; }
 
     const stageByRound = {};
     const updates = {};
     Object.entries(roundStages).forEach(([roundId, stage]) => {
       const round = rounds.find((item) => item.id === roundId);
       if (!round) return;
-      stageByRound[roundId] = stage || null;
+      const stages = normalizeStages(stage);
+      stageByRound[roundId] = stages.length ? stages : null;
       const oldTournaments = Array.isArray(round.tournaments) ? round.tournaments : Object.entries(round.tournamentConfig || {}).filter(([, config]) => (typeof config === 'boolean' ? config : config?.enabled)).map(([id]) => id);
-      const tournaments = stage ? [...new Set([...oldTournaments, 'superliga'])] : oldTournaments.filter((id) => id !== 'superliga');
-      updates[`seasons/${SEASON}/rounds/${roundId}/superligaStage`] = stage || null;
-      updates[`seasons/${SEASON}/rounds/${roundId}/tournamentConfig/superliga`] = { enabled: Boolean(stage) };
+      const tournaments = stages.length ? [...new Set([...oldTournaments, 'superliga'])] : oldTournaments.filter((id) => id !== 'superliga');
+      updates[`seasons/${SEASON}/rounds/${roundId}/superligaStages`] = stages.length ? stages : null;
+      updates[`seasons/${SEASON}/rounds/${roundId}/superligaStage`] = stages.length === 1 ? stages[0] : null;
+      updates[`seasons/${SEASON}/rounds/${roundId}/tournamentConfig/superliga`] = { enabled: stages.length > 0 };
       updates[`seasons/${SEASON}/rounds/${roundId}/tournaments`] = tournaments;
     });
     const bonusMap = Object.fromEntries(bonusValues.map((value, index) => [String(index + 1), value]));
@@ -139,7 +134,7 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
     updates[`${PATH}/top8/startingBonusByPosition`] = bonusMap;
     updates[`${PATH}/secondary/participants`] = finalSecondaryIds;
     updates[`${PATH}/secondary/championUid`] = secondaryWinner || null;
-    updates[`${PATH}/secondary/config`] = { ...(league.secondary?.config || {}), slots: bracketSlots ? slots : null, byes, pairingMode: pairingMode || null, preliminaryPairings: makePairings(finalSecondaryIds, byes) };
+    updates[`${PATH}/secondary/config`] = null;
     updates[`${PATH}/champions`] = { winner: champions.winner || null, runnerUp: champions.runnerUp || null, third: champions.third || null };
     PHASES.forEach(({ id }) => { updates[`${PATH}/${id}/status`] = league[id]?.status || 'pending'; });
     updates[`${PATH}/adminAudit/config`] = { updatedAt: now, updatedBy: adminUid };
@@ -148,7 +143,15 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
         reason: 'admin-config-update', createdAt: now, createdBy: adminUid,
         data: {
           league,
-          rounds: rounds.map(({ id, roundNumber, seqNumber, superligaStage, tournaments, tournamentConfig }) => ({ id, roundNumber, seqNumber, superligaStage, tournaments, tournamentConfig })),
+          rounds: rounds.map((round) => ({
+            id: round.id,
+            roundNumber: round.roundNumber ?? null,
+            seqNumber: round.seqNumber ?? null,
+            superligaStage: round.superligaStage ?? null,
+            superligaStages: round.superligaStages ?? null,
+            tournaments: round.tournaments ?? null,
+            tournamentConfig: round.tournamentConfig ?? null,
+          })),
         },
       };
     }
@@ -156,8 +159,12 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
     try {
       await update(ref(database), updates);
       setMessage('Configuração da Superliga salva.');
-    } catch {
-      setMessage('Não foi possível salvar. Confira a conexão e as regras do Realtime Database.');
+    } catch (error) {
+      console.error('[SuperligaManager] Falha ao salvar configuração:', error);
+      const code = error?.code || 'erro desconhecido';
+      setMessage(code === 'PERMISSION_DENIED'
+        ? 'O Firebase recusou a gravação (PERMISSION_DENIED). As regras do Realtime Database precisam autorizar os caminhos de 2027 alterados nesta configuração.'
+        : `Falha ao salvar (${code}): ${error?.message || 'Confira a conexão e tente novamente.'}`);
     } finally { setSaving(false); }
   }
 
@@ -167,46 +174,56 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
   return <View style={styles.root}>
     <View style={styles.heading}><View style={styles.flex}><Text style={styles.title}>Gestão da Superliga</Text><Text style={styles.copy}>Participantes aptos, calendário das fases, corte e decisões finais da temporada.</Text></View><View style={styles.counter}><Text style={styles.counterValue}>{eligiblePlayers.length}</Text><Text style={styles.counterLabel}>APTOS</Text></View></View>
     {!!message && <Text accessibilityLiveRegion="polite" style={[styles.noticeText, message.startsWith('Não') && styles.error]}>{message}</Text>}
-    <View style={styles.phaseTabs}>{PHASES.map((item) => <Pressable key={item.id} onPress={() => setPhase(item.id)} accessibilityRole="tab" accessibilityState={{ selected: phase === item.id }} style={[styles.phaseTab, phase === item.id && styles.phaseTabSelected]}><Text style={[styles.phaseTabText, phase === item.id && styles.phaseTabTextSelected]}>{item.label}</Text></Pressable>)}</View>
+    <View style={styles.phaseTabs}>{PHASES.map((item) => { const status = normalizePhaseStatus(league[item.id]?.status); return <Pressable key={item.id} onPress={() => setPhase(item.id)} accessibilityRole="tab" accessibilityState={{ selected: phase === item.id }} style={[styles.phaseTab, phase === item.id && styles.phaseTabSelected]}><Text style={[styles.phaseTabText, phase === item.id && styles.phaseTabTextSelected]}>{item.label}</Text><Text style={[styles.phaseTabStatus, phase === item.id && styles.phaseTabStatusSelected]}>{phaseStatusLabel(status)}</Text></Pressable>; })}</View>
+    <View style={styles.phaseNotice}><MaterialDesignIcons name="flag-checkered" size={18} color="#B9F276" /><Text style={styles.phaseNoticeText}>{phase === 'regular' ? 'Fase inicial: a pontuação entra nas rodadas vinculadas à Fase geral até o corte.' : phase === 'top8' ? 'Liga de pontos corridos: entram as rodadas finais e o bônus de largada.' : 'Liga de pontos corridos: entram as mesmas rodadas finais do Top 8.'} Fase ativa: {activePhaseLabel(league)}.</Text></View>
+    <Section title="Pontuação por rodada" detail="Associe cada rodada à Fase geral ou às fases finais. Top 8 e X-Salada podem ser selecionados juntos quando ocorrerem simultaneamente.">
+      {superligaRounds.length ? superligaRounds.map((round) => { const selectedStages = normalizeStages(roundStages[round.id]); return <View key={round.id} style={styles.roundStageRow}><View style={styles.flex}><Text style={styles.playerName}>Rodada {round.roundNumber || round.seqNumber || '—'}</Text><Text style={styles.copyMuted}>{roundMatchCount(round)} jogos</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`Fase da Superliga na rodada ${round.roundNumber || round.seqNumber || ''}`} onPress={() => setStagePickerRound(round)} style={styles.stageSelector}><Text numberOfLines={1} style={styles.stageSelectorText}>{stageLabel(selectedStages)}</Text><MaterialDesignIcons name="chevron-down" size={18} color="#B9F276" /></Pressable></View>; }) : <Text style={styles.copyMuted}>Cadastre rodadas na aba Rodadas para vinculá-las às fases da Superliga.</Text>}
+    </Section>
+    <Modal transparent visible={Boolean(stagePickerRound)} animationType="fade" onRequestClose={() => setStagePickerRound(null)}>
+      <Pressable style={styles.modalBackdrop} onPress={() => setStagePickerRound(null)}>
+        <Pressable style={styles.stageModal} onPress={(event) => event.stopPropagation()}>
+          <Text style={styles.sectionTitle}>Fase da rodada {stagePickerRound?.roundNumber || stagePickerRound?.seqNumber || ''}</Text>
+          <Text style={styles.sectionDetail}>Escolha como esta rodada conta na Superliga.</Text>
+          {STAGES.map((stage) => <Pressable key={stage.id || 'none'} accessibilityRole="button" onPress={() => { setRoundStages((current) => ({ ...current, [stagePickerRound.id]: stage.id === 'finals' ? ['top8', 'secondary'] : stage.id ? [stage.id] : [] })); setStagePickerRound(null); }} style={styles.stageOption}>
+            <View style={styles.flex}><Text style={styles.playerName}>{stage.label}</Text>{stage.id === 'finals' && <Text style={styles.copyMuted}>Conta para Top 8 e X-Salada simultaneamente</Text>}</View>
+            {stageChoiceForRound(selectedStagesForRound(roundStages, stagePickerRound?.id)) === stage.id && <MaterialDesignIcons name="check-circle" size={20} color="#B9F276" />}
+          </Pressable>)}
+        </Pressable>
+      </Pressable>
+    </Modal>
 
-    <Section title="Participantes da Superliga" detail="A fase geral inclui automaticamente todos os jogadores aptos na aba Jogadores.">
+    {phase === 'regular' && <><Section title="Participantes da Superliga" detail="A fase geral inclui automaticamente todos os jogadores aptos na aba Jogadores.">
       {eligiblePlayers.length ? eligiblePlayers.map((player) => <PlayerLine key={player.uid} player={player} label="FASE GERAL" selected />) : <Text style={styles.copyMuted}>Nenhum jogador está apto. Defina os participantes na aba Jogadores.</Text>}
       <Text style={styles.hint}>Depois do corte, selecione os oito classificados para o Top 8 e os participantes do X-Salada. Apenas jogadores ainda aptos podem ser selecionados.</Text>
     </Section>
 
-    <Section title="Etapas e corte" detail="A fase geral termina na rodada indicada do Brasileirão; o número de rodadas do bolão pode ser diferente.">
+    <Section title="Corte da fase inicial" detail="A fase geral termina na rodada indicada do Brasileirão; o número de rodadas do bolão pode ser diferente.">
       <View style={styles.formRow}><Field label="CORTE DO BRASILEIRÃO" value={cutoff} onChangeText={(value) => setCutoff(value.replace(/[^0-9]/g, ''))} suffix="ª rodada" /><Field label="RODADA ATUAL DO BRASILEIRÃO" value={currentBrazilRound} onChangeText={(value) => setCurrentBrazilRound(value.replace(/[^0-9]/g, ''))} compact /></View>
       <View style={styles.ruleSummary}><RuleLine label="Classificados" value="8 jogadores · Top 8" /><RuleLine label="Bônus de largada" value="Configurável por posição" /><RuleLine label="Rebaixamento" value="4 últimos após o corte" /><RuleLine label="Desempate" value="Pontos · última rodada · posição anterior" /></View>
-      <Text style={styles.subheading}>Vincular rodadas do bolão a uma etapa</Text>
-      {superligaRounds.length ? superligaRounds.map((round) => <View key={round.id} style={styles.roundStageRow}><View style={styles.flex}><Text style={styles.playerName}>Rodada {round.roundNumber || round.seqNumber || '—'}</Text><Text style={styles.copyMuted}>{roundMatchCount(round)} jogos</Text></View><View style={styles.stageChoices}>{STAGES.map((stage) => <Pressable key={stage.id || 'none'} onPress={() => setRoundStages((current) => ({ ...current, [round.id]: stage.id }))} style={[styles.stageChoice, (roundStages[round.id] || '') === stage.id && styles.stageChoiceSelected]}><Text style={[styles.stageChoiceText, (roundStages[round.id] || '') === stage.id && styles.stageChoiceTextSelected]}>{stage.label}</Text></Pressable>)}</View></View>) : <Text style={styles.copyMuted}>Cadastre rodadas na aba Rodadas para vinculá-las às etapas da Superliga.</Text>}
     </Section>
+    </>}
 
-    <Section title="Liga do Top 8" detail="Confirme os classificados e os pontos de largada quando a fase geral for encerrada.">
+    {phase === 'top8' && <><Section title="Liga do Top 8 · pontos corridos" detail="Os oito classificados disputam uma tabela por pontos até o fim da temporada. O bônus de largada soma-se à pontuação das rodadas finais.">
       <View style={styles.bonusGrid}>{bonuses.map((value, index) => <Field key={index} label={`${index + 1}º LUGAR`} value={value} onChangeText={(next) => setBonuses((current) => current.map((item, itemIndex) => index === itemIndex ? next.replace(/[^0-9]/g, '') : item))} suffix="pts" compact />)}</View>
       <ParticipantPicker title={`Classificados · ${top8Ids.length}/8`} players={eligiblePlayers} selected={top8Ids} onToggle={(uid) => toggleParticipant('top8', uid)} limit={8} ranked />
       <Text style={styles.hint}>A ordem da seleção define as posições de 1º a 8º para aplicar os bônus. Selecione na ordem da classificação após o corte.</Text>
-      <StatusControls value={league.top8?.status || 'pending'} onChange={setPhaseStatusFor('top8', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} />
     </Section>
-
-    <Section title="Chave do X-Salada" detail="Defina os participantes fora do Top 8, as vagas, folgas e o formato antes de iniciar.">
-      <ParticipantPicker title={`Participantes · ${secondaryIds.length}`} players={eligiblePlayers.filter((player) => !top8Ids.includes(player.uid))} selected={secondaryIds} onToggle={(uid) => toggleParticipant('secondary', uid)} ranked />
-      <View style={styles.formRow}><Field label="VAGAS NA CHAVE" value={bracketSlots} onChangeText={(value) => setBracketSlots(value.replace(/[^0-9]/g, ''))} placeholder={`${secondaryIds.length || Math.max(eligiblePlayers.length - 8, 0)} (todos fora do Top 8)`} compact /><Field label="FOLGAS (BYE)" value={byeCount} onChangeText={(value) => setByeCount(value.replace(/[^0-9]/g, ''))} compact /></View>
-      <Text style={styles.fieldLabel}>FORMATO DO CONFRONTO</Text><View style={styles.choiceRow}>{[['single', 'Jogo único'], ['homeAway', 'Ida e volta']].map(([id, label]) => <Choice key={id} label={label} selected={pairingMode === id} onPress={() => setPairingMode((current) => current === id ? '' : id)} />)}</View>
-      <Text style={styles.subheading}>Prévia dos confrontos iniciais</Text>
-      {makePairings(finalSecondaryIds, Number(byeCount) || 0).pairs.map((pair, index) => <View key={`pair-${index}`} style={styles.ruleLine}><Text style={styles.playerName}>{index + 1}. {playerName(pair[0], players)}</Text><Text style={styles.ruleValue}>× {playerName(pair[1], players)}</Text></View>)}
-      {!!makePairings(finalSecondaryIds, Number(byeCount) || 0).byes.length && <Text style={styles.hint}>Folga: {makePairings(finalSecondaryIds, Number(byeCount) || 0).byes.map((uid) => playerName(uid, players)).join(', ')}</Text>}
-      {!!makePairings(finalSecondaryIds, Number(byeCount) || 0).unpaired.length && <Text style={styles.error}>Sem par: {makePairings(finalSecondaryIds, Number(byeCount) || 0).unpaired.map((uid) => playerName(uid, players)).join(', ')}</Text>}
-      <Text style={styles.hint}>A ordem de seleção define a ordem do chaveamento. Remova e selecione novamente para ajustar a ordem.</Text>
-      <Text style={styles.fieldLabel}>CAMPEÃO DO X-SALADA</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.playerChips}>{eligiblePlayers.filter((player) => finalSecondaryPlayers(secondaryIds, top8Ids, eligibleIds).includes(player.uid)).map((player) => <Choice key={player.uid} label={player.name} selected={secondaryWinner === player.uid} onPress={() => setSecondaryWinner((current) => current === player.uid ? '' : player.uid)} compact />)}</ScrollView>
-      <Text style={styles.hint}>Escolha o formato antes de liberar a chave. A configuração não cria placares nem avança confrontos automaticamente.</Text>
-      <StatusControls value={league.secondary?.status || 'pending'} onChange={setPhaseStatusFor('secondary', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} />
-    </Section>
-
-    <Section title="Fase geral e decisões" detail="Controle o estado da disputa e registre o pódio ao final da temporada.">
-      <StatusControls value={league.regular?.status || 'pending'} onChange={setPhaseStatusFor('regular', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} />
+    <Section title="Pódio da Superliga" detail="Registre campeão, vice e terceiro lugar ao encerrar o Top 8.">
       <View style={styles.ruleSummary}><RuleLine label="Campeão" value={playerName(champions.winner, players)} /><RuleLine label="Vice-campeão" value={playerName(champions.runnerUp, players)} /><RuleLine label="3º lugar" value={playerName(champions.third, players)} /></View>
       {['winner', 'runnerUp', 'third'].map((which) => <View key={which}><Text style={styles.fieldLabel}>{({ winner: 'CAMPEÃO', runnerUp: 'VICE-CAMPEÃO', third: '3º LUGAR' })[which]}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.playerChips}>{eligiblePlayers.map((player) => <Choice key={player.uid} label={player.name} selected={champions[which] === player.uid} onPress={() => selectChampion(which, player.uid)} compact />)}</ScrollView></View>)}
-    </Section>
+    </Section></>}
+
+    {phase === 'secondary' && <Section title="X-Salada · pontos corridos" detail="Os jogadores fora do Top 8 disputam uma tabela independente por pontos corridos até o fim da temporada.">
+      <ParticipantPicker title={`Participantes · ${secondaryIds.length}`} players={eligiblePlayers.filter((player) => !top8Ids.includes(player.uid))} selected={secondaryIds} onToggle={(uid) => toggleParticipant('secondary', uid)} ranked />
+      <Text style={styles.hint}>As mesmas rodadas marcadas como “Finais” contam para o Top 8 e para esta tabela. A classificação e o desempate seguem a pontuação total, os pontos da última rodada e a posição anterior.</Text>
+      <Text style={styles.fieldLabel}>CAMPEÃO DO X-SALADA · CONFIRMAÇÃO ADMINISTRATIVA</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.playerChips}>{eligiblePlayers.filter((player) => finalSecondaryIds.includes(player.uid)).map((player) => <Choice key={player.uid} label={player.name} selected={secondaryWinner === player.uid} onPress={() => setSecondaryWinner((current) => current === player.uid ? '' : player.uid)} compact />)}</ScrollView>
+    </Section>}
+
+    {phase === 'regular' && <Section title="Fase geral" detail="A fase inicial continua até a rodada de corte do Brasileirão. Marque como Concluída antes de liberar as fases finais.">
+      <StatusControls value={league.regular?.status || 'pending'} onChange={setPhaseStatusFor('regular', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} />
+    </Section>}
+    {phase === 'top8' && <Section title="Status do Top 8" detail="A etapa só pode ser iniciada depois de encerrar a Fase geral."><StatusControls value={league.top8?.status || 'pending'} onChange={setPhaseStatusFor('top8', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} /></Section>}
+    {phase === 'secondary' && <Section title="Status do X-Salada" detail="A etapa só pode ser iniciada depois de encerrar a Fase geral."><StatusControls value={league.secondary?.status || 'pending'} onChange={setPhaseStatusFor('secondary', setLeague, league, seasonStatus, setMessage)} canAdvance={canAdvance} /></Section>}
 
     {!canAdvance && <Text style={styles.gateNote}>A temporada está {readableStatus(seasonStatus)}. Você pode preparar as regras; liberar etapas fica disponível quando estiver Em Andamento.</Text>}
     <Pressable accessibilityRole="button" disabled={saving} onPress={saveConfiguration} style={[styles.saveButton, saving && styles.disabled]}>{saving ? <ActivityIndicator color="#0A2345" /> : <MaterialDesignIcons name="content-save-outline" size={18} color="#0A2345" />}<Text style={styles.saveText}>{saving ? 'Salvando…' : 'Salvar configuração da Superliga'}</Text></Pressable>
@@ -230,12 +247,17 @@ function StatusControls({ value, onChange, canAdvance }) { const statusValue = n
 function Choice({ label, selected, onPress, disabled = false, compact = false }) { return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress} style={[styles.choice, selected && styles.choiceSelected, disabled && styles.disabled, compact && styles.choiceCompact]}><Text numberOfLines={1} style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text></Pressable>; }
 function asIds(value) { if (Array.isArray(value)) return value.map((entry) => typeof entry === 'string' ? entry : entry?.uid || entry?.playerId).filter(Boolean); return Object.entries(value || {}).filter(([, included]) => included !== false && included !== null).map(([uid]) => uid); }
 function roundMatchCount(round) { return Array.isArray(round.matches) ? round.matches.length : Object.keys(round.matches || {}).length; }
-function finalSecondaryPlayers(ids, top8, eligible) { return ids.filter((uid) => eligible.has(uid) && !top8.includes(uid)); }
-function makePairings(ids, byes) { const validByes = Number.isInteger(byes) && byes > 0 && byes <= ids.length ? byes : 0; const participants = ids.slice(validByes); const pairs = []; for (let index = 0; index + 1 < participants.length; index += 2) pairs.push([participants[index], participants[index + 1]]); return { pairs, byes: ids.slice(0, validByes), unpaired: participants.length % 2 ? [participants[participants.length - 1]] : [] }; }
 function playerName(uid, players) { return players.find((player) => player.uid === uid)?.name || 'Não definido'; }
 function normalizePhaseStatus(status) { if (status === 1 || status === true) return 'active'; if (status === 2) return 'complete'; return String(status || 'pending').toLowerCase(); }
 function normalizeStatus(status) { const value = String(status || '').trim().toLowerCase().replace(/[ -]/g, '_'); return ({ active: 'em_andamento', open: 'em_andamento', draft: 'a_iniciar', finished: 'concluida', complete: 'concluida' })[value] || value; }
 function readableStatus(status) { return ({ a_iniciar: 'A Iniciar', em_andamento: 'Em Andamento', concluida: 'Concluída' })[normalizeStatus(status)] || 'sem status definido'; }
+function phaseStatusLabel(status) { return ({ pending: 'Não iniciada', ready: 'Preparada', active: 'Em andamento', complete: 'Encerrada', completed: 'Encerrada', finished: 'Encerrada' })[status] || 'Não configurada'; }
+function activePhaseLabel(league) { const active = PHASES.filter(({ id }) => normalizePhaseStatus(league[id]?.status) === 'active').map(({ label }) => label); return active.length ? active.join(' + ') : 'nenhuma (defina o status da fase)'; }
+function normalizeStages(value) { const values = Array.isArray(value) ? value : value ? [value] : []; return [...new Set(values.filter((id) => ['regular', 'top8', 'secondary'].includes(id)))]; }
+function hasRoundStage(roundStages, stage) { return Object.values(roundStages).some((value) => normalizeStages(value).includes(stage)); }
+function stageChoiceForRound(ids) { const stages = normalizeStages(ids); return stages.includes('regular') ? 'regular' : stages.some((id) => id === 'top8' || id === 'secondary') ? 'finals' : ''; }
+function selectedStagesForRound(roundStages, roundId) { return normalizeStages(roundId ? roundStages[roundId] : []); }
+function stageLabel(ids) { return STAGES.find((stage) => stage.id === stageChoiceForRound(ids))?.label || 'Não conta'; }
 
 const styles = StyleSheet.create({
   root: { gap: 12, paddingTop: 10, paddingBottom: 28 }, flex: { flex: 1, minWidth: 0 },
@@ -243,12 +265,12 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   title: { color: '#F6F8FC', fontSize: 24, fontWeight: '900' }, copy: { color: '#B7C9DD', fontSize: 11, lineHeight: 16, marginTop: 4 },
   counter: { minWidth: 56, paddingVertical: 7, alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#55754D', backgroundColor: '#15372F' }, counterValue: { color: '#D7F7B9', fontSize: 19, fontWeight: '900' }, counterLabel: { color: '#A6C798', fontSize: 7, letterSpacing: .7, fontWeight: '900' },
-  phaseTabs: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 11, backgroundColor: '#091F3B' }, phaseTab: { flex: 1, minHeight: 40, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }, phaseTabSelected: { backgroundColor: '#B9F276' }, phaseTabText: { color: '#AFC5DD', fontSize: 8, fontWeight: '900', textAlign: 'center' }, phaseTabTextSelected: { color: '#0A2345' },
+  phaseTabs: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 11, backgroundColor: '#091F3B' }, phaseTab: { flex: 1, minHeight: 48, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderRadius: 8, gap: 3 }, phaseTabSelected: { backgroundColor: '#B9F276' }, phaseTabText: { color: '#AFC5DD', fontSize: 8, fontWeight: '900', textAlign: 'center' }, phaseTabTextSelected: { color: '#0A2345' }, phaseTabStatus: { color: '#829AB3', fontSize: 6, fontWeight: '800', textAlign: 'center' }, phaseTabStatusSelected: { color: '#34532B' }, phaseNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 11, borderRadius: 10, borderWidth: 1, borderColor: '#405E46', backgroundColor: '#102C32' }, phaseNoticeText: { flex: 1, color: '#CEE6B8', fontSize: 9, lineHeight: 14 },
   section: { padding: 13, borderRadius: 14, borderWidth: 1, borderColor: '#29496B', backgroundColor: '#0C2547' }, sectionTitle: { color: '#F0F5FA', fontSize: 13, fontWeight: '900' }, sectionDetail: { color: '#91A9C7', fontSize: 9, lineHeight: 14, marginTop: 4 }, sectionContent: { gap: 8, marginTop: 12 },
   playerLine: { minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 5, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)' }, crest: { width: 28, height: 30 }, playerName: { color: '#EAF1F9', fontSize: 10, fontWeight: '800' }, copyMuted: { color: '#9FB5CB', fontSize: 9, lineHeight: 14 }, eligibleBadge: { color: '#B9F276', fontSize: 7, letterSpacing: .5, fontWeight: '900' }, rankBadge: { color: '#B9F276', fontSize: 8, fontWeight: '900' }, hint: { color: '#91A9C7', fontSize: 9, lineHeight: 14, marginTop: 4 },
   field: { flex: 1, minWidth: 110 }, fieldCompact: { minWidth: 70 }, fieldLabel: { color: '#9FB5CB', fontSize: 8, letterSpacing: .5, fontWeight: '900', marginBottom: 5 }, inputLine: { minHeight: 41, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: '#3A5874', backgroundColor: '#0A1F3A' }, input: { flex: 1, minWidth: 30, color: '#F2F6FA', fontSize: 11, paddingVertical: 8 }, suffix: { color: '#9FB5CB', fontSize: 9 },
   ruleSummary: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 9, backgroundColor: '#102844' }, ruleLine: { minHeight: 32, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(153,182,211,.1)' }, ruleValue: { color: '#DFEAF4', fontSize: 9, fontWeight: '800', textAlign: 'right', flexShrink: 1 }, subheading: { color: '#C4D3E2', fontSize: 9, letterSpacing: .4, fontWeight: '900', marginTop: 5 },
-  roundStageRow: { paddingVertical: 7, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)', gap: 7 }, stageChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 }, stageChoice: { minHeight: 29, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#102844' }, stageChoiceSelected: { borderColor: '#55754D', backgroundColor: '#15372F' }, stageChoiceText: { color: '#AFC2D5', fontSize: 8, fontWeight: '800' }, stageChoiceTextSelected: { color: '#D7EFC2' },
+  roundStageRow: { paddingVertical: 7, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)', gap: 7 }, stageSelector: { minHeight: 39, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 8, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#102844' }, stageSelectorText: { flex: 1, color: '#D7EFC2', fontSize: 9, fontWeight: '800' }, modalBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,.68)' }, stageModal: { gap: 8, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#0C2547' }, stageOption: { minHeight: 50, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 9, borderWidth: 1, borderColor: '#29496B', backgroundColor: '#102844' },
   bonusGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, participantPicker: { gap: 2, marginTop: 3 }, formRow: { flexDirection: 'row', gap: 8 }, choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, choice: { minHeight: 33, maxWidth: '100%', paddingHorizontal: 9, justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#102844' }, choiceSelected: { borderColor: '#55754D', backgroundColor: '#15372F' }, choiceCompact: { minHeight: 30, maxWidth: 150 }, choiceText: { color: '#AFC2D5', fontSize: 8, fontWeight: '800' }, choiceTextSelected: { color: '#D7EFC2' }, statusBlock: { gap: 6, marginTop: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)' },
   playerChips: { gap: 6, paddingVertical: 5 }, gateNote: { padding: 10, borderRadius: 9, backgroundColor: '#382F28', color: '#FFD987', fontSize: 9, lineHeight: 14 }, notice: { padding: 12, borderRadius: 10, backgroundColor: '#102844' }, noticeText: { color: '#B9F276', fontSize: 10, lineHeight: 15 }, error: { color: '#FFB5A9' }, saveButton: { minHeight: 45, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 10, backgroundColor: '#B9F276' }, saveText: { color: '#092447', fontSize: 10, fontWeight: '900' }, disabled: { opacity: .48 },
 });

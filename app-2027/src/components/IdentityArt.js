@@ -20,6 +20,10 @@ const crestShapes = {
   pennant: 'M22 16 L158 16 L145 102 L90 178 L35 102 Z',
   oval: 'M90 12 C132 12 161 43 161 88 C161 131 132 174 90 180 C48 174 19 131 19 88 C19 43 48 12 90 12Z',
   winged: 'M18 31 L48 20 L68 31 L90 20 L112 31 L132 20 L162 31 L154 104 Q147 146 90 178 Q33 146 26 104 Z',
+  english: 'M19 17 Q90 5 161 17 L158 96 Q154 144 90 179 Q26 144 22 96 Z',
+  fortress: 'M24 17 H156 V112 Q148 151 90 179 Q32 151 24 112 Z',
+  portuguese: 'M22 17 Q90 8 158 17 L154 98 C151 143 122 173 90 179 C58 173 29 143 26 98 Z',
+  scalloped: 'M22 20 Q90 6 158 20 L151 50 L160 67 L153 84 L158 103 Q148 147 90 179 Q32 147 22 103 L27 84 L20 67 L29 50 Z',
 };
 
 export function PlayerCrest({ config = {}, initials = 'FC', size = 112, style }) {
@@ -40,11 +44,11 @@ export function PlayerCrest({ config = {}, initials = 'FC', size = 112, style })
   const iconScale = config.iconScale === 'small' ? .78 : config.iconScale === 'large' ? 1.18 : 1;
   const iconBacking = config.iconBacking || 'disc';
   const letterStyle = config.letterStyle || 'varsity';
-  const letterFamily = letterStyle === 'serif' ? 'serif' : letterStyle === 'condensed' ? 'sans-serif-condensed' : 'sans-serif';
+  const letterFamily = letterStyle === 'serif' || letterStyle === 'engraved' ? 'serif' : letterStyle === 'condensed' ? 'sans-serif-condensed' : letterStyle === 'mono' ? 'monospace' : 'sans-serif';
   const badgeText = String(config.abbrText || initials).slice(0, 4).toUpperCase();
   const borderStyle = config.borderStyle || 'classic';
-  const borderWidth = borderStyle === 'fine' ? 4 : borderStyle === 'metal' ? 9 : 7;
-  const sheen = config.finish === 'matte' ? .06 : .28;
+  const borderWidth = borderStyle === 'fine' ? 4 : borderStyle === 'metal' || borderStyle === 'stitched' ? 9 : 7;
+  const sheen = config.finish === 'matte' ? .04 : config.finish === 'satin' ? .14 : .28;
   const textColor = config.colorText || '#08182D';
   const iconSize = size * .3 * iconScale;
   const iconTop = size * 1.08 * (77 / 194) - iconSize / 2;
@@ -53,7 +57,7 @@ export function PlayerCrest({ config = {}, initials = 'FC', size = 112, style })
       <Svg key={shape} width={size} height={size * 1.08} viewBox="0 0 180 194">
       <Defs>
         <ClipPath id={clipId}><Path d={path} /></ClipPath>
-        <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFFFFF" stopOpacity={sheen} /><Stop offset=".48" stopColor="#FFFFFF" stopOpacity="0" /><Stop offset="1" stopColor="#06142F" stopOpacity={sheen * .72} /></LinearGradient>
+        <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFFFFF" stopOpacity={sheen} /><Stop offset={0.48} stopColor="#FFFFFF" stopOpacity="0" /><Stop offset="1" stopColor="#06142F" stopOpacity={sheen * .72} /></LinearGradient>
       </Defs>
       <Path d={path} fill="#06172C" transform="translate(0 5)" />
       <G clipPath={`url(#${clipId})`}>
@@ -65,12 +69,14 @@ export function PlayerCrest({ config = {}, initials = 'FC', size = 112, style })
       <Path d={path} fill="none" stroke={border} strokeWidth={borderWidth} />
       {borderStyle === 'double' && <Path d={path} fill="none" stroke="#FFFFFF" strokeOpacity=".75" strokeWidth="1.6" transform="translate(90 97) scale(.91) translate(-90 -97)" />}
       {borderStyle === 'metal' && <Path d={path} fill="none" stroke="#FFFFFF" strokeOpacity=".58" strokeWidth="1.5" transform="translate(0 -2)" />}
+      {borderStyle === 'stitched' && <Path d={path} fill="none" stroke="#FFFFFF" strokeOpacity=".9" strokeWidth="1.7" strokeDasharray="3 4" transform="translate(90 97) scale(.93) translate(-90 -97)" />}
+      {config.finish === 'metallic' && <Path d={path} fill="none" stroke="#FFFFFF" strokeOpacity=".55" strokeWidth="2" transform="translate(0 -2)" />}
       <Path d={path} fill="none" stroke="#FFFFFF" strokeOpacity=".45" strokeWidth="1.5" transform="translate(0 -2)" />
       {iconBacking === 'disc' && <Circle cx="90" cy="77" r="34" fill="#071526" fillOpacity=".63" stroke="#FFFFFF" strokeOpacity=".36" strokeWidth="1.5" />}
       {iconBacking === 'ribbon' && <Path d="M47 61 L72 67 L68 114 L90 102 L112 114 L108 67 L133 61 L126 101 Q90 123 54 101Z" fill={border} stroke="#FFFFFF" strokeOpacity=".8" strokeWidth="2" />}
       {config.showAbbr !== false && <>
         <Path d="M40 132 H140 V158 Q90 165 40 158 Z" fill={border} stroke="#FFFFFF" strokeWidth="1.5" />
-        <SvgText x="90" y="153" textAnchor="middle" fill={textColor} fontSize={badgeText.length > 3 ? 13 : 17} fontFamily={letterFamily} fontWeight="900" fontStyle={letterStyle === 'italic' ? 'italic' : 'normal'} letterSpacing={letterStyle === 'condensed' ? '0' : '1'} stroke={letterStyle === 'block' ? textColor : 'none'} strokeWidth={letterStyle === 'block' ? '.7' : '0'}>{badgeText}</SvgText>
+        <SvgText x="90" y="153" textAnchor="middle" fill={textColor} fontSize={badgeText.length > 3 ? 13 : 17} fontFamily={letterFamily} fontWeight={letterStyle === 'engraved' ? '600' : '900'} fontStyle={letterStyle === 'italic' ? 'italic' : 'normal'} letterSpacing={letterStyle === 'condensed' ? '0' : letterStyle === 'mono' ? '1.5' : '1'} stroke={letterStyle === 'block' ? textColor : 'none'} strokeWidth={letterStyle === 'block' ? '.7' : '0'}>{badgeText}</SvgText>
       </>}
       </Svg>
       <MaterialDesignIcons name={getCrestIconName(icon)} color={iconColor} size={iconSize} style={{ position: 'absolute', left: size / 2 - iconSize / 2, top: iconTop }} />
@@ -105,6 +111,10 @@ function CrestPatternArtwork({ pattern, secondary, tertiary, border }) {
     {pattern === 'pinstripes' && <G fill={secondary}>{[31, 49, 67, 113, 131, 149].map((x) => <Rect key={x} x={x} y="0" width="7" height="194" />)}</G>}
     {pattern === 'hoops' && <G fill={secondary}>{[34, 70, 106, 142].map((y) => <Rect key={y} x="0" y={y} width="180" height="13" />)}</G>}
     {pattern === 'tricolor' && <><Rect x="0" y="0" width="60" height="194" fill={secondary} /><Rect x="120" y="0" width="60" height="194" fill={tertiary} /></>}
+    {pattern === 'checkerboard' && <G fill={secondary}>{[0, 45, 90, 135].flatMap((x) => [0, 45, 90, 135].filter((y) => ((x + y) / 45) % 2 === 0).map((y) => <Rect key={`${x}-${y}`} x={x} y={y} width="45" height="45" />))}</G>}
+    {pattern === 'sash' && <Path d="M-15 30 L10 12 L195 154 L170 174 Z" fill={secondary} stroke={tertiary} strokeWidth="5" />}
+    {pattern === 'central' && <><Rect x="69" width="42" height="194" fill={secondary} /><Path d="M0 0 H180 V22 H0Z" fill={tertiary} opacity=".7" /></>}
+    {pattern === 'quarters-alt' && <><Rect x="0" y="0" width="90" height="97" fill={secondary} /><Rect x="90" y="97" width="90" height="97" fill={secondary} /><Path d="M0 0 L180 194 M180 0 L0 194" stroke={tertiary} strokeWidth="5" opacity=".9" /></>}
   </>;
 }
 

@@ -4,8 +4,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { auth, onAuthStateChanged, signOut } from '../services/firebaseAuth';
-import { database, equalTo, get, limitToFirst, onValue, orderByChild, query, ref } from '../services/firebaseDatabase';
+import { auth, onAuthStateChanged } from '../services/firebaseAuth';
+import { database, get, onValue, ref } from '../services/firebaseDatabase';
 import { isPlayerSetupComplete } from '../services/onboardingSession';
 import { PlayerAvatar, PlayerCrest, makeTeamInitials } from '../components/IdentityArt';
 
@@ -43,7 +43,7 @@ export default function HomeScreen() {
   const [homeRound, setHomeRound] = useState(null);
   const [homeSummary, setHomeSummary] = useState(null);
   const [competitionSummary, setCompetitionSummary] = useState(null);
-  const [syncError, setSyncError] = useState(false);
+  const [roundSyncError, setRoundSyncError] = useState(false);
   const player = auth.currentUser;
   const playerName = playerProfile?.name || player?.displayName || player?.email?.split('@')[0] || 'Seu perfil';
   const teamName = playerProfile?.customTeamName || playerProfile?.teamName || 'Meu time';
@@ -80,7 +80,7 @@ export default function HomeScreen() {
         setPlayerProfile(profile);
         setProfileReady(true);
       } catch {
-        if (alive) setSyncError(true);
+        // O status do card depende da leitura das rodadas, não do perfil.
       }
       if (!alive) return;
       const refreshRound = async () => {
@@ -89,16 +89,16 @@ export default function HomeScreen() {
           if (alive) {
             setHomeRound(result.round);
             setCompetitionSummary(result.competitions);
-            setSyncError(false);
+            setRoundSyncError(false);
           }
         } catch {
-          if (alive) setSyncError(true);
+          if (alive) setRoundSyncError(true);
         }
       };
       refreshRound();
       stopSummary = onValue(ref(database, `appHome/users/${user.uid}`), (snapshot) => {
         if (alive) setHomeSummary(snapshot.val());
-      }, () => { if (alive) setSyncError(true); });
+      }, () => {});
     });
     return () => {
       alive = false;
@@ -133,27 +133,19 @@ export default function HomeScreen() {
       router.push('/superliga');
       return;
     }
+    if (screen === 'Resta Um') {
+      router.push('/resta-um');
+      return;
+    }
     comingSoon(screen);
   }
 
-  async function handleSignOut() {
-    await signOut(auth);
-    router.replace('/');
-  }
-
-  function openProfile() {
-    Alert.alert('Perfil', 'A tela de perfil será construída na próxima etapa.', [
-      { text: 'Voltar', style: 'cancel' },
-      { text: 'Sair da conta', style: 'destructive', onPress: handleSignOut },
-    ]);
-  }
-
   if (!profileReady) {
-    return <SafeAreaView style={styles.root}><View style={styles.loading}><ActivityIndicator color="#A5EF65" size="large" /></View></SafeAreaView>;
+    return <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}><View style={styles.loading}><ActivityIndicator color="#A5EF65" size="large" /></View></SafeAreaView>;
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <Image source={STADIUM} resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
@@ -189,14 +181,14 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.focusRow}>
-          <View style={styles.avatarStage}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Abrir seu perfil de jogador" accessibilityHint="Mostra sua identidade e opções de personalização" onPress={() => router.push('/perfil')} style={({ pressed }) => [styles.avatarStage, pressed && styles.pressed]}>
             <View style={styles.avatarTurf} />
             {playerProfile?.avatarConfig
               ? <PlayerAvatar config={playerProfile.avatarConfig} crestConfig={playerProfile.shieldConfig} initials={makeTeamInitials(playerProfile.customTeamName)} size={116} style={styles.avatarHero} />
               : <Image source={avatarUri ? { uri: avatarUri } : AVATAR_PLACEHOLDER} resizeMode="contain" style={styles.avatarHero} accessibilityLabel="Avatar provisório do jogador" />}
-            <Text style={styles.avatarCaption}>SEU AVATAR</Text>
-          </View>
-          <RoundPanel round={homeRound} summary={homeSummary} now={now} syncError={syncError} onPress={openTournament} />
+            <View style={styles.profileTapMark}><AppIcon name="arrow" color="#0A2342" size={12} /></View>
+          </Pressable>
+          <RoundPanel round={homeRound} summary={homeSummary} now={now} syncError={roundSyncError} onPress={openTournament} />
         </View>
 
         {competitionSummary?.important && (
@@ -217,7 +209,7 @@ export default function HomeScreen() {
               <AppIcon name="history" color="#D9ECFF" size={18} />
               <Text style={styles.archiveLabel}>HISTÓRICO</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => router.push('/conquistas')} style={({ pressed }) => [styles.archiveButton, styles.trophyButton, pressed && styles.archiveButtonPressed]}>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/sala-trofeus')} style={({ pressed }) => [styles.archiveButton, styles.trophyButton, pressed && styles.archiveButtonPressed]}>
               <AppIcon name="trophy" color="#FFF0AA" size={18} />
               <Text style={styles.archiveLabel}>TROFÉUS</Text>
             </Pressable>
@@ -254,46 +246,54 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
 
-      <BottomNavigation onSelect={openTournament} onHome={() => {}} onProfile={openProfile} />
     </SafeAreaView>
   );
 }
 
 async function loadHomeDashboardData(uid) {
-  const activeRounds = query(ref(database, 'seasons/2027/rounds'), orderByChild('status'), equalTo(1), limitToFirst(1));
-  const [supercopaSnapshot, supercopa2027Snapshot, restaSnapshot, resta2027Snapshot, beltSnapshot, belt2027Snapshot, roundsSnapshot, superligaSnapshot, seasonStatusSnapshot] = await Promise.all([
+  const results = await Promise.allSettled([
     get(ref(database, 'tournaments/supercopa')),
     get(ref(database, 'tournaments/supercopa/2027')),
-    get(ref(database, 'tournaments/restaUm')),
     get(ref(database, 'tournaments/restaUm/2027')),
     get(ref(database, 'tournaments/cinturao')),
     get(ref(database, 'tournaments/cinturao/2027')),
-    get(activeRounds),
+    get(ref(database, 'seasons/2027/rounds')),
     get(ref(database, 'tournaments/superliga/2027')),
-    get(ref(database, 'seasons/2027/status')).catch(() => null),
+    get(ref(database, 'seasons/2027/status')),
   ]);
-  const supercopa = supercopa2027Snapshot.exists() ? (supercopa2027Snapshot.val() || {}) : (supercopaSnapshot.val() || {});
+  if (results[5].status === 'rejected') throw results[5].reason;
+  const snapshotAt = (index) => results[index].status === 'fulfilled' ? results[index].value : null;
+  const supercopaSnapshot = snapshotAt(0);
+  const supercopa2027Snapshot = snapshotAt(1);
+  const resta2027Snapshot = snapshotAt(2);
+  const beltSnapshot = snapshotAt(3);
+  const belt2027Snapshot = snapshotAt(4);
+  const roundsSnapshot = snapshotAt(5);
+  const superligaSnapshot = snapshotAt(6);
+  const seasonStatusSnapshot = snapshotAt(7);
+  const supercopa = supercopa2027Snapshot?.exists?.() ? (supercopa2027Snapshot.val() || {}) : (supercopaSnapshot?.val?.() || {});
   const opponentId = getSupercopaOpponentId(supercopa, uid);
   const users = {};
   if (opponentId) {
     const [nameSnapshot, teamNameSnapshot] = await Promise.all([
       get(ref(database, `users/${opponentId}/name`)),
       get(ref(database, `users/${opponentId}/customTeamName`)),
-    ]);
-    users[opponentId] = { name: nameSnapshot.val(), customTeamName: teamNameSnapshot.val() };
+    ]).catch(() => [null, null]);
+    users[opponentId] = { name: nameSnapshot?.val?.(), customTeamName: teamNameSnapshot?.val?.() };
   }
-  const rounds = roundsSnapshot.val() || {};
-  const roundEntry = Object.entries(rounds)[0];
+  const rounds = roundsSnapshot?.val?.() || {};
+  const roundEntry = Object.entries(rounds).filter(([, value]) => [1, '1', 'active', 'open', 'started'].includes(value?.status))
+    .sort((a, b) => Number(b[1].roundNumber || b[1].seqNumber || 0) - Number(a[1].roundNumber || a[1].seqNumber || 0))[0];
   const seasonStatus = normalizeSeasonStatus(seasonStatusSnapshot?.val?.());
   const round = seasonStatus === 'em_andamento' && roundEntry ? makeRoundSnapshot(roundEntry[0], roundEntry[1]) : null;
   const competitions = summarizeCompetitions({
     users,
     uid,
     round,
-    superliga2027: superligaSnapshot.val(),
+    superliga2027: superligaSnapshot?.val?.(),
     supercopa,
-    restaUm: resta2027Snapshot.exists() ? resta2027Snapshot.val() : restaSnapshot.val(),
-    belt: belt2027Snapshot.exists() ? belt2027Snapshot.val() : beltSnapshot.val(),
+    restaUm: resta2027Snapshot?.val?.() || {},
+    belt: belt2027Snapshot?.exists?.() ? belt2027Snapshot.val() : beltSnapshot?.val?.(),
   });
   return { round, competitions };
 }
@@ -593,7 +593,7 @@ function RoundPanel({ round, summary, now, syncError, onPress }) {
     ? (round.name || round.label || (isScheduled ? 'Próxima rodada' : 'Rodada atual'))
     : latestRound ? (latestRound.name || latestRound.label || 'Última rodada') : 'A temporada';
   const description = isOpen
-    ? (remaining > 0 ? 'Seu prazo para palpitar' : 'O prazo desta rodada terminou.')
+    ? ''
     : isStarted
       ? 'Os jogos já estão valendo. Acompanhe a rodada.'
       : isFinished && !latestRound
@@ -613,8 +613,8 @@ function RoundPanel({ round, summary, now, syncError, onPress }) {
         <AppIcon name={isOpen ? 'clock' : isStarted ? 'whistle' : 'history'} color={isStarted ? '#FFD469' : '#B9F375'} size={21} />
       </View>
       <Text numberOfLines={1} style={styles.roundTitle}>{title}</Text>
-      {isOpen && remaining > 0 && <View style={styles.timerLine}><Text style={styles.timer}>{`${hours}:${minutes}:${seconds}`}</Text></View>}
-      <Text numberOfLines={2} style={styles.roundDescription}>{description}</Text>
+      {isOpen && remaining > 0 && <View accessibilityLabel={`Tempo restante ${hours} horas, ${minutes} minutos e ${seconds} segundos`} style={styles.timerLine}><AppIcon name="clock" color="#F4CE68" size={21} /><Text style={styles.timer}>{`${hours}:${minutes}:${seconds}`}</Text></View>}
+      {!!description && <Text numberOfLines={2} style={styles.roundDescription}>{description}</Text>}
       <Pressable accessibilityRole="button" onPress={() => onPress(active ? 'Palpites' : 'Histórico')} style={({ pressed }) => [styles.roundAction, isStarted && styles.roundActionLive, pressed && styles.roundActionPressed]}>
         <Text style={styles.roundActionText}>{actionLabel}</Text>
         <AppIcon name="arrow" color="#0A2345" size={18} />
@@ -644,26 +644,6 @@ function TournamentTile({ tournament, onPress }) {
       <Text style={styles.tileStatus}>{tournament.detail}</Text>
       <View style={styles.tileRule} />
     </Pressable>
-  );
-}
-
-function BottomNavigation({ onSelect, onHome, onProfile }) {
-  const items = [
-    { name: 'Início', icon: 'home', active: true },
-    { name: 'Palpites', icon: 'ball' },
-    { name: 'Torneios', icon: 'cup' },
-    { name: 'Resenha', icon: 'news' },
-    { name: 'Perfil', icon: 'person' },
-  ];
-  return (
-    <View style={styles.bottomNav}>
-      {items.map((item) => (
-        <Pressable key={item.name} accessibilityRole="button" accessibilityState={{ selected: !!item.active }} onPress={item.active ? onHome : item.name === 'Perfil' ? onProfile : () => onSelect(item.name)} style={({ pressed }) => [styles.navItem, item.active && styles.navItemActive, pressed && styles.pressed]}>
-          <AppIcon name={item.icon} color={item.active ? '#A8EF65' : '#A7BBD5'} size={19} />
-          <Text style={[styles.navLabel, item.active && styles.navLabelActive]}>{item.name}</Text>
-        </Pressable>
-      ))}
-    </View>
   );
 }
 
@@ -715,9 +695,9 @@ const styles = StyleSheet.create({
   pressed: { opacity: .76 },
   focusRow: { marginHorizontal: 16, marginTop: 10, marginBottom: 16, flexDirection: 'row', alignItems: 'stretch', gap: 9 },
   avatarStage: { width: 124, height: 176, borderRadius: 15, backgroundColor: '#0C315D', borderWidth: 1, borderColor: '#2B5A86', overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
+  profileTapMark: { position: 'absolute', top: 7, right: 7, width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#B9F276', borderWidth: 1, borderColor: '#E2FFBA' },
   avatarTurf: { position: 'absolute', bottom: 0, width: '100%', height: 31, backgroundColor: '#1B754F', borderTopWidth: 1, borderColor: '#6AAF76' },
   avatarHero: { position: 'absolute', width: 116, height: 155, bottom: 11 },
-  avatarCaption: { color: '#F4FAFF', fontSize: 8, letterSpacing: .8, fontWeight: '900', paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6, backgroundColor: '#0A2042', overflow: 'hidden', marginBottom: 7 },
   roundPanel: { flex: 1, minWidth: 0, minHeight: 176, backgroundColor: '#0C2852', borderRadius: 15, margin: 0, padding: 12, borderWidth: 1, borderColor: '#31537D', borderBottomWidth: 4, borderBottomColor: '#07152D', elevation: 4, shadowColor: '#000000', shadowOpacity: .22, shadowRadius: 5, shadowOffset: { width: 0, height: 3 } },
   roundPanelOpen: { borderColor: '#6E9C55', backgroundColor: '#103451' },
   roundPanelLive: { borderColor: '#896B35', backgroundColor: '#282F48' },
@@ -725,8 +705,8 @@ const styles = StyleSheet.create({
   roundLabel: { flex: 1, color: '#B8F276', fontSize: 8, lineHeight: 11, fontWeight: '900', letterSpacing: .65 },
   roundTitle: { color: '#FFFFFF', fontSize: 16, lineHeight: 19, fontWeight: '900', marginTop: 4 },
   roundDescription: { flex: 1, color: '#CFDCEC', fontSize: 10, lineHeight: 14, marginTop: 4 },
-  timerLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', marginTop: 5 },
-  timer: { color: '#FFFFFF', fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  timerLine: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 9, marginBottom: 2, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#806B3C', backgroundColor: '#0A203C' },
+  timer: { color: '#FFE18A', fontSize: 26, lineHeight: 31, letterSpacing: 1, fontWeight: '900', fontVariant: ['tabular-nums'] },
   roundAction: { minHeight: 38, marginTop: 8, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#A5EF65', borderWidth: 1, borderColor: '#C9F69A', borderBottomWidth: 3, borderBottomColor: '#57B63F', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   roundActionLive: { backgroundColor: '#F4CE68', borderColor: '#FFE79B', borderBottomColor: '#B78C31' },
   roundActionPressed: { transform: [{ translateY: 2 }], borderBottomWidth: 1 },
@@ -773,9 +753,4 @@ const styles = StyleSheet.create({
   tileStatus: { color: '#C5D3E5', fontSize: 10, lineHeight: 14, marginTop: 3 },
   tileRule: { position: 'absolute', right: -18, bottom: -29, width: 98, height: 52, borderTopWidth: 2, borderColor: 'rgba(180,236,107,.62)', transform: [{ rotate: '-18deg' }] },
   tilePressed: { transform: [{ scale: .985 }] },
-  bottomNav: { minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#091B39', borderTopWidth: 1, borderTopColor: '#203A60', paddingHorizontal: 7, paddingTop: 5 },
-  navItem: { flex: 1, minHeight: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  navItemActive: { backgroundColor: '#102C54' },
-  navLabel: { color: '#A7BBD5', fontSize: 9, fontWeight: '700' },
-  navLabelActive: { color: '#B9F276', fontWeight: '900' },
 });

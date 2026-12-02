@@ -65,7 +65,7 @@ O admin define o valor em reais e registra manualmente pagamentos e isenções n
 
 ### 3.2 Superliga — corte e disputa até a última rodada
 
-**[Decidido para 2027]** Todos competem juntos até a **30ª rodada**. Encerrada essa rodada, os oito primeiros passam à **Liga do Top 8**, que segue em pontos corridos até a última rodada para definir o campeão da fase final. Os demais disputam um torneio paralelo eliminatório; o vencedor ganha um prêmio simbólico de **um X-salada**.
+**[Decidido para 2027]** Todos competem juntos até a **30ª rodada**. Encerrada essa rodada, os oito primeiros passam à **Liga do Top 8**, que segue em pontos corridos até a última rodada para definir o campeão da fase final. Os demais disputam uma segunda liga independente, também em pontos corridos, chamada **X-Salada**; o vencedor ganha um prêmio simbólico de **um X-salada**. Nenhuma das duas fases finais tem mata-mata.
 
 **Vantagem do Top 8 [decidido]:** a classificação após a 30ª rodada dá pontos iniciais na liga final: 1º lugar **+6**, 2º **+4**, 3º **+2**, 4º **+1**; do 5º ao 8º, sem bônus. Os pontos obtidos nas rodadas finais somam-se a essa vantagem para definir a tabela final.
 
@@ -73,7 +73,7 @@ O admin define o valor em reais e registra manualmente pagamentos e isenções n
 
 **Rebaixamento [decidido]:** os quatro últimos ao final da 30ª rodada recebem badge/conquista de rebaixamento no perfil, sala de conquistas e histórico da temporada. O sistema pode registrar ao finalizar a classificação, e o administrador pode incluir ou corrigir manualmente com trilha de auditoria.
 
-O torneio secundário é uma chave à parte para os não classificados ao Top 8; número de vagas, pareamentos, byes e calendário são configurados pelo admin antes da fase. A premiação simbólica é separada da divisão principal da seção 3.3.
+O X-Salada reúne os jogadores aptos que ficaram fora do Top 8 e tem sua própria tabela de pontos corridos até o fim da temporada. As rodadas finais contam simultaneamente para as duas ligas. A premiação simbólica é separada da divisão principal da seção 3.3.
 
 
 ### 3.3 Premiação — distribuição de referência
@@ -194,7 +194,7 @@ A navegação proposta usa lobby como centro e ações persistentes simples: **I
 9. **Artilheiro:** selecionar três jogadores elegíveis, designar o capitão e escolher a estratégia (Artilheiro, Garçom ou Hat-trick); explicar pontuação e penalidade aplicável, prazo, confirmação e status de apuração.
 10. **Status / palpites da rodada:** tabela por jogador e jogo; placares, estrela, coringa e artilheiro de terceiros permanecem ocultos até o início da rodada, depois a consulta é liberada. Legenda, rolagem e acessibilidade.
 11. **Competições:** catálogo de Superliga, Supercopa, Série B/C, Recopa, Libertadores, Resta Um, Cinturão e Fórmula Deprê; exibir estado real, datas e entrada para cada modalidade, nunca inventar títulos.
-12. **Superliga:** fase comum até a 30ª rodada, corte do Top 8, tabela final com bônus +6/+4/+2/+1, mata-mata secundário, rebaixados e desempates visíveis; Corridinha como visualização opcional baseada nos dados, com movimento reduzido.
+12. **Superliga:** fase comum até a 30ª rodada, corte do Top 8, duas tabelas finais de pontos corridos (Top 8 e X-Salada), bônus +6/+4/+2/+1 no Top 8, rebaixados e desempates visíveis; Corridinha como visualização opcional baseada nos dados, com movimento reduzido.
 13. **Supercopa / Séries B e C:** grupos e sorteio transparente, classificação e critérios atuais, potes e mata-mata ida e volta incluindo disputa de 3º lugar; fases não iniciadas ficam claras.
 14. **Libertadores:** critério de vagas definido pelo admin com base na Superliga anterior e acordado com participantes; exibir critérios, pré-fases, chave e ida e volta.
 15. **Recopa:** estado anual definido pelo admin, campeões anteriores, campeão automático em caso de vencedor duplo e jogo único com rodadas extras se houver empate.

@@ -29,7 +29,9 @@
     "JERSEY": "#245bc4",
     "TRIM": "#e33b45",
     "EYE": "#49352d",
-    "ITEM": "#f4e9d9"
+    "ITEM": "#f4e9d9",
+    "NUMBER": "#f2c94c",
+    "SPONSOR": "#ffffff"
   },
   "parts": {
     "body-slim": {
@@ -795,6 +797,21 @@
         "HAIR"
       ]
     },
+    "eyes-wink": { "layer": "eyes", "variant": "wink", "file": "assets/eyes-wink.svg", "colors": ["EYE"] },
+    "brows-angry": { "layer": "brows", "variant": "angry", "file": "assets/brows-angry.svg", "colors": ["HAIR"] },
+    "mouth-open": { "layer": "mouth", "variant": "open", "file": "assets/mouth-open.svg", "colors": [] },
+    "mouth-frown": { "layer": "mouth", "variant": "frown", "file": "assets/mouth-frown.svg", "colors": [] },
+    "mouth-laugh": { "layer": "mouth", "variant": "laugh", "file": "assets/mouth-laugh.svg", "colors": [] },
+    "mouth-nervous": { "layer": "mouth", "variant": "nervous", "file": "assets/mouth-nervous.svg", "colors": [] },
+    "beard-handlebar": { "layer": "beard", "variant": "handlebar", "file": "assets/beard-handlebar.svg", "colors": ["HAIR"] },
+    "beard-pencil": { "layer": "beard", "variant": "pencil", "file": "assets/beard-pencil.svg", "colors": ["HAIR"] },
+    "beard-chevron": { "layer": "beard", "variant": "chevron", "file": "assets/beard-chevron.svg", "colors": ["HAIR"] },
+    "hair-back-undercut": { "layer": "hair-back", "variant": "undercut", "file": "assets/hair-back-undercut.svg", "colors": ["HAIR"] },
+    "hair-front-undercut": { "layer": "hair-front", "variant": "undercut", "file": "assets/hair-front-undercut.svg", "colors": ["HAIR"] },
+    "hair-back-high-top": { "layer": "hair-back", "variant": "high-top", "file": "assets/hair-back-high-top.svg", "colors": ["HAIR"] },
+    "hair-front-high-top": { "layer": "hair-front", "variant": "high-top", "file": "assets/hair-front-high-top.svg", "colors": ["HAIR"] },
+    "hair-back-side-braid": { "layer": "hair-back", "variant": "side-braid", "file": "assets/hair-back-side-braid.svg", "colors": ["HAIR"] },
+    "hair-front-side-braid": { "layer": "hair-front", "variant": "side-braid", "file": "assets/hair-front-side-braid.svg", "colors": ["HAIR"] },
     "accessory-none": {
       "layer": "accessory",
       "variant": "none",
@@ -838,6 +855,24 @@
       "colors": [
         "ITEM"
       ]
+    },
+    "accessory-cap": {
+      "layer": "accessory",
+      "variant": "cap",
+      "file": "assets/accessory-cap.svg",
+      "colors": ["ITEM"]
+    },
+    "accessory-bucket-hat": {
+      "layer": "accessory",
+      "variant": "bucket-hat",
+      "file": "assets/accessory-bucket-hat.svg",
+      "colors": ["ITEM"]
+    },
+    "accessory-headphones": {
+      "layer": "accessory",
+      "variant": "headphones",
+      "file": "assets/accessory-headphones.svg",
+      "colors": ["ITEM"]
     },
     "wrist-none": {
       "layer": "wrist",

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { usePreventRemove, useRouter } from 'expo-router';
+import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { CryingBallLogo } from '../components/CryingBallLogo';
@@ -36,19 +36,20 @@ const STEP_COPY = [
   'Confira seu nome, seus escudos e seu avatar antes de entrar na temporada.',
 ];
 const DEFAULT_SHIELD = { shape: 'ogival', pattern: 'v-stripes', colorPrimary: '#0A8058', colorSecondary: '#0B365B', colorTertiary: '#F2C94C', colorBorder: '#F2C94C', colorIcon: '#FFFFFF', colorText: '#08182D', selectedIcon: 'soccer', showAbbr: true };
-const shieldShapes = [['ogival', 'Clássico'], ['french', 'Francês'], ['round', 'Redondo'], ['diamond', 'Losango'], ['retro', 'Retrô'], ['crown', 'Coroa'], ['hexagon', 'Hexagonal'], ['spanish', 'Ibérico'], ['square', 'Quadrado'], ['pennant', 'Flâmula'], ['oval', 'Oval'], ['winged', 'Alado']];
-const shieldPatterns = [['v-stripes', 'Verticais'], ['h-stripes', 'Horizontais'], ['diagonal', 'Faixa direita'], ['diagonal_inv', 'Faixa esquerda'], ['halves', 'Metades'], ['quarters', 'Quadros'], ['chevron', 'Chevron'], ['cross', 'Cruz'], ['pinstripes', 'Finos'], ['hoops', 'Aros'], ['tricolor', 'Tricolor'], ['solid', 'Liso']];
+const shieldShapes = [['ogival', 'Clássico'], ['english', 'Inglês'], ['french', 'Francês'], ['portuguese', 'Português'], ['fortress', 'Muralha'], ['scalloped', 'Recortado'], ['round', 'Redondo'], ['diamond', 'Losango'], ['retro', 'Retrô'], ['crown', 'Coroa'], ['hexagon', 'Hexagonal'], ['spanish', 'Ibérico'], ['square', 'Quadrado'], ['pennant', 'Flâmula'], ['oval', 'Oval'], ['winged', 'Alado']];
+const shieldPatterns = [['v-stripes', 'Verticais'], ['h-stripes', 'Horizontais'], ['diagonal', 'Faixa direita'], ['diagonal_inv', 'Faixa esquerda'], ['sash', 'Faixa cruzada'], ['central', 'Faixa central'], ['halves', 'Metades'], ['quarters', 'Quadros'], ['quarters-alt', 'Quadros diagonais'], ['checkerboard', 'Xadrez'], ['chevron', 'Chevron'], ['cross', 'Cruz'], ['pinstripes', 'Finos'], ['hoops', 'Aros'], ['tricolor', 'Tricolor'], ['solid', 'Liso']];
 const shieldIcons = [['soccer', 'Bola'], ['trophy', 'Taça'], ['crown', 'Coroa'], ['lightning-bolt', 'Raio'], ['fire', 'Chama'], ['star', 'Estrela'], ['anchor', 'Âncora'], ['shield-star', 'Escudo'], ['whistle', 'Apito'], ['shoe-cleat', 'Chuteira'], ['flag-checkered', 'Bandeira'], ['bird', 'Ave'], ['owl', 'Coruja'], ['dog-side', 'Cão'], ['cat', 'Felino'], ['horse-variant', 'Cavalo'], ['snake', 'Serpente'], ['soccer-field', 'Campo'], ['football-helmet', 'Capacete'], ['medal', 'Medalha'], ['shield-crown', 'Escudo real'], ['paw', 'Pata'], ['bullseye', 'Alvo'], ['skull', 'Caveira']];
 const legacyCrestIconNames = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'bird', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown' };
 const crestPalette = ['#071A35', '#132542', '#0A4782', '#0B65B3', '#1687D9', '#34B5E5', '#0A8058', '#168B58', '#45B649', '#A6F16A', '#E5B51B', '#F2C94C', '#F28C28', '#D93D3D', '#8E2430', '#743CC1', '#A657C5', '#E9F2F8', '#FFFFFF', '#68788B', '#323B48', '#111111'];
 const trimPalette = ['#F2C94C', '#FFFFFF', '#E9F2F8', '#FF6F61', '#49C6AE', '#111827', '#080B11', '#D9A441', '#BFC9D4', '#7D8EA3', '#08182D'];
 const shieldTabs = [['symbol', 'Emblema', 'shield-star'], ['shape', 'Formato', 'shape-outline'], ['pattern', 'Pintura', 'texture'], ['colors', 'Cores', 'palette-outline'], ['details', 'Acabamento', 'layers-triple'], ['type', 'Letras', 'format-text']];
-const crestLetters = [['varsity', 'Universitária'], ['condensed', 'Placar'], ['serif', 'Clássica'], ['italic', 'Itálica'], ['block', 'Bloco']];
+const crestLetters = [['varsity', 'Universitária'], ['condensed', 'Placar'], ['serif', 'Clássica'], ['engraved', 'Gravada'], ['italic', 'Itálica'], ['block', 'Bloco'], ['mono', 'Placar digital']];
 const crestOrnaments = [['none', 'Limpo'], ['stars', 'Estrelas'], ['laurel', 'Louro'], ['wings', 'Asas'], ['bolts', 'Raios']];
-const crestBorderStyles = [['classic', 'Clássico'], ['double', 'Duplo'], ['metal', 'Metálico'], ['fine', 'Fino']];
+const crestBorderStyles = [['classic', 'Clássico'], ['double', 'Duplo'], ['metal', 'Metálico'], ['stitched', 'Costurado'], ['fine', 'Fino']];
 const avatarTabs = [['appearance', 'Traços', 'face-man-shimmer'], ['hair', 'Cabelo', 'hair-dryer'], ['expression', 'Expressão', 'emoticon-happy-outline'], ['uniform', 'Uniforme', 'tshirt-crew-outline'], ['extras', 'Extras', 'glasses']];
-const avatarSkinPalette = ['#F7D7C0', '#EFC09D', '#D99B75', '#B97756', '#966044', '#7E4E39', '#55352F'];
-const avatarHairPalette = ['#171519', '#30251F', '#553527', '#8A4B27', '#B8783F', '#D9B27C', '#C7C5C2', '#F2E6D2'];
+const avatarSkinPalette = ['#FBEAD8', '#F7D7C0', '#EFC09D', '#D99B75', '#C98463', '#B97756', '#966044', '#7E4E39', '#653E33', '#55352F'];
+const avatarHairPalette = ['#171519', '#30251F', '#553527', '#7A342A', '#8A4B27', '#B8783F', '#D9B27C', '#F3E1A7', '#C7C5C2', '#65799A'];
+const avatarEyePalette = ['#211B18', '#49352D', '#23704A', '#4582B4', '#788C40', '#657084'];
 const avatarHairOptions = [
   ['bald', 'Careca', 'hair-front-bald'], ['buzz', 'Raspado', 'hair-front-buzz'], ['short', 'Curto', 'hair-front-short'],
   ['quiff', 'Topete', 'hair-front-quiff'], ['sidepart', 'Social', 'hair-front-sidepart'], ['curly', 'Cacheado', 'hair-front-curly'],
@@ -56,6 +57,7 @@ const avatarHairOptions = [
   ['bob', 'Chanel', 'hair-front-bob'], ['pixie', 'Pixie', 'hair-front-pixie'], ['ponytail', 'Rabo de cavalo', 'hair-front-ponytail'],
   ['bun', 'Coque', 'hair-front-bun'], ['braids', 'Tranças', 'hair-front-braids'], ['dreads', 'Dreads', 'hair-front-dreads'],
   ['mullet', 'Mullet', 'hair-front-mullet'], ['rocker', 'Longo repicado', 'hair-front-rocker'],
+  ['undercut', 'Undercut', 'hair-front-undercut'], ['high-top', 'High top', 'hair-front-high-top'], ['side-braid', 'Trança lateral', 'hair-front-side-braid'],
 ];
 const avatarExpressionOptions = [
   ['cheerful', 'Sorriso', ['eyes-round', 'brows-natural', 'mouth-smile']],
@@ -63,19 +65,28 @@ const avatarExpressionOptions = [
   ['focus', 'Focado', ['eyes-narrow', 'brows-determined', 'mouth-neutral']],
   ['calm', 'Tranquilo', ['eyes-soft', 'brows-thin', 'mouth-neutral']],
   ['confident', 'Confiante', ['eyes-round', 'brows-arched', 'mouth-smirk']],
+  ['surprised', 'Surpreso', ['eyes-round', 'brows-arched', 'mouth-open']],
+  ['irritated', 'Irritado', ['eyes-narrow', 'brows-angry', 'mouth-frown']],
+  ['laughing', 'Rindo', ['eyes-happy', 'brows-arched', 'mouth-laugh']],
+  ['nervous', 'Nervoso', ['eyes-soft', 'brows-natural', 'mouth-nervous']],
+  ['wink', 'Piscando', ['eyes-wink', 'brows-arched', 'mouth-smirk']],
 ];
 const avatarJerseyOptions = [
   ['solid', 'Clássica', 'jersey-solid'], ['vertical', 'Listras', 'jersey-vertical'], ['horizontal', 'Aros', 'jersey-horizontal'],
   ['diagonal', 'Diagonal', 'jersey-diagonal'], ['split', 'Metades', 'jersey-split'], ['central', 'Faixa central', 'jersey-central'],
   ['chevron', 'Chevron', 'jersey-chevron'], ['pinstripe', 'Fina', 'jersey-pinstripe'], ['shoulder', 'Ombros', 'jersey-shoulder'], ['retro', 'Retrô', 'jersey-retro'],
 ];
-const kitPalette = ['#126AC2', '#168B58', '#E0A52A', '#D83A3A', '#702DB7', '#202B3D', '#E9F2F8', '#0B365B', '#F2C94C', '#111111'];
+const kitPalette = ['#126AC2', '#168B58', '#E0A52A', '#D83A3A', '#702DB7', '#202B3D', '#E9F2F8', '#0B365B', '#F2C94C', '#111111', '#E85D9E', '#20A6A0', '#7B9E3B', '#B85232', '#8B95A5'];
 let formulaUsersCache = null;
 let formulaUsersRequest = null;
 let espnClubCatalogRequest = null;
 
 export default function ConfigureProfileScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
+  const requestedEdit = Array.isArray(params.edit) ? params.edit[0] : params.edit;
+  const editSection = requestedEdit === 'avatar' || requestedEdit === 'shield' ? requestedEdit : '';
+  const isEditMode = Boolean(editSection);
   const [step, setStep] = useState(0);
   const [fullName, setFullName] = useState('');
   const [clubName, setClubName] = useState('');
@@ -101,7 +112,7 @@ export default function ConfigureProfileScreen() {
   const [ready, setReady] = useState(false);
   const [canLeave, setCanLeave] = useState(false);
 
-  usePreventRemove(!canLeave, () => {});
+  usePreventRemove(!canLeave && !isEditMode, () => {});
   useEffect(() => { if (canLeave) router.replace('/home'); }, [canLeave, router]);
 
   useEffect(() => onAuthStateChanged(auth, async (user) => {
@@ -112,7 +123,7 @@ export default function ConfigureProfileScreen() {
     try {
       const snapshot = await get(ref(database, `users/${user.uid}`));
       const saved = snapshot.val() || {};
-      if (isPlayerSetupComplete(saved)) {
+      if (isPlayerSetupComplete(saved) && !isEditMode) {
         setCanLeave(true);
         return;
       }
@@ -150,12 +161,32 @@ export default function ConfigureProfileScreen() {
         setAvatarConfig(normalizeAvatarConfig(saved.avatarConfig));
         setAvatarTouched(true);
       }
+      if (isEditMode) setStep(editSection === 'shield' ? 4 : 5);
     } catch {
       setMessage('Não consegui carregar seu perfil e os times. Confira a conexão e tente novamente.');
     } finally {
       setReady(true);
     }
-  }), [router]);
+  }), [editSection, isEditMode, router]);
+
+  async function saveEditedIdentity() {
+    const user = auth.currentUser;
+    if (!user || !isEditMode || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const updatedAt = getEpochTimestamp();
+      const changes = editSection === 'avatar'
+        ? { avatarConfig, updatedAt }
+        : { shieldConfig: { ...shieldConfig, showAbbr: shieldConfig.showAbbr !== false }, useCustomShield: true, updatedAt };
+      await update(ref(database, `users/${user.uid}`), changes);
+      router.back();
+    } catch {
+      setMessage('Não consegui salvar sua identidade agora. Verifique a conexão e tente novamente.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function loadEspnCatalog() {
     setEspnCatalogLoading(true);
@@ -341,15 +372,16 @@ export default function ConfigureProfileScreen() {
       <LinearGradient colors={['rgba(3,12,33,.82)', 'rgba(4,17,46,.95)', '#06142F']} locations={[0, .45, 1]} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={styles.safe}>
         <View style={styles.topbar}>
-          <View style={styles.brand}><CryingBallLogo size={38} animated={false} decorative /><Text style={styles.brandName}>BRASILEIRÃO DA DEPRESSÃO</Text></View>
-          <Text style={styles.stepCount}>{step + 1} / {STEPS.length}</Text>
+          {isEditMode ? <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao perfil" onPress={() => router.back()} style={styles.editBack}><BackArrow /></Pressable> : null}
+          <View style={styles.brand}><CryingBallLogo size={38} animated={false} decorative /><Text style={styles.brandName}>{isEditMode ? 'IDENTIDADE DO JOGADOR' : 'BRASILEIRÃO DA DEPRESSÃO'}</Text></View>
+          {!isEditMode && <Text style={styles.stepCount}>{step + 1} / {STEPS.length}</Text>}
         </View>
-        <View style={styles.progressTrack}>{STEPS.map((name, index) => <View key={name} style={[styles.progressSegment, index <= step && styles.progressSegmentActive]} />)}</View>
+        {!isEditMode && <View style={styles.progressTrack}>{STEPS.map((name, index) => <View key={name} style={[styles.progressSegment, index <= step && styles.progressSegmentActive]} />)}</View>}
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={styles.contentScroll} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={styles.stepEyebrow}>{STEPS[step]}</Text>
             <Text accessibilityRole="header" style={styles.title}>{STEP_TITLES[step]}</Text>
-            <Text style={styles.subtitle}>{STEP_COPY[step]}</Text>
+            <Text style={styles.subtitle}>{isEditMode ? editSection === 'avatar' ? 'Personalize rosto, cabelo, expressão e seu uniforme de jogo.' : 'Ajuste o emblema do seu time e salve para atualizar seu perfil.' : STEP_COPY[step]}</Text>
 
             {step === 0 && <TextInput value={fullName} onChangeText={(value) => { setFullName(value); setMessage(''); }} placeholder="Ex.: Elian Souza" placeholderTextColor="#8CA6C3" autoCapitalize="words" autoComplete="name" returnKeyType="next" onSubmitEditing={nextStep} style={styles.input} />}
             {step === 1 && <TextInput value={clubName} onChangeText={(value) => { setClubName(value); setMessage(''); }} placeholder="Ex.: ADM FC" placeholderTextColor="#8CA6C3" autoCapitalize="words" returnKeyType="next" onSubmitEditing={nextStep} style={styles.input} />}
@@ -400,7 +432,7 @@ export default function ConfigureProfileScreen() {
                 <Text style={styles.editorTitle}>Acabamento de competição</Text>
                 <OptionSection label="ORNAMENTO"><ChoiceChips options={crestOrnaments} value={shieldConfig.ornament || 'none'} onChange={(value) => updateShield('ornament', value)} /></OptionSection>
                 <OptionSection label="CONTORNO"><ChoiceChips options={crestBorderStyles} value={shieldConfig.borderStyle || 'classic'} onChange={(value) => updateShield('borderStyle', value)} /></OptionSection>
-                <OptionSection label="BRILHO"><ChoiceChips options={[["gloss", "Verniz"], ["matte", "Fosco"]]} value={shieldConfig.finish || 'gloss'} onChange={(value) => updateShield('finish', value)} /></OptionSection>
+                <OptionSection label="BRILHO"><ChoiceChips options={[["gloss", "Verniz"], ["satin", "Acetinado"], ["matte", "Fosco"], ["metallic", "Metalizado"]]} value={shieldConfig.finish || 'gloss'} onChange={(value) => updateShield('finish', value)} /></OptionSection>
               </View>}
               {shieldTab === 'type' && <View style={styles.editorSection}>
                 <Text style={styles.editorTitle}>As iniciais na faixa</Text>
@@ -429,14 +461,15 @@ export default function ConfigureProfileScreen() {
               {avatarEditorTab === 'hair' && <View style={styles.avatarEditorSection}>
                 <OptionSection label="CORTE"><AvatarOptionRail options={avatarHairOptions} value={avatarHairId} config={avatarConfig} onSelect={(ids) => updateAvatarParts(ids)} /></OptionSection>
                 <OptionSection label="COR DO CABELO"><ColorChoices colors={avatarHairPalette} value={avatarConfig.colors.HAIR} onChange={(value) => updateAvatarColor('HAIR', value)} /></OptionSection>
-                <OptionSection label="BARBA E BIGODE"><AvatarOptionRail options={[["none", "Sem barba", "beard-none"], ["mustache", "Bigode", "beard-mustache"], ["short", "Por fazer", "beard-short"], ["full", "Cheia", "beard-full"], ["goatee", "Cavanhaque", "beard-goatee"]]} value={avatarBeardId} config={avatarConfig} onSelect={(ids) => updateAvatarParts(ids)} /></OptionSection>
+                <OptionSection label="BARBA E BIGODE"><AvatarOptionRail options={[["none", "Sem barba", "beard-none"], ["mustache", "Clássico", "beard-mustache"], ["handlebar", "Handlebar", "beard-handlebar"], ["pencil", "Fino", "beard-pencil"], ["chevron", "Chevron", "beard-chevron"], ["short", "Por fazer", "beard-short"], ["full", "Cheia", "beard-full"], ["goatee", "Cavanhaque", "beard-goatee"]]} value={avatarBeardId} config={avatarConfig} onSelect={(ids) => updateAvatarParts(ids)} /></OptionSection>
               </View>}
               {avatarEditorTab === 'expression' && <View style={styles.avatarEditorSection}>
                 <OptionSection label="ESCOLHA SUA CARA DE JOGO"><AvatarOptionRail options={avatarExpressionOptions} value={avatarExpressionId} config={avatarConfig} onSelect={(ids) => updateAvatarParts(ids)} /></OptionSection>
-                <OptionSection label="OLHOS"><ChoiceChips options={[["eyes-round", "Abertos"], ["eyes-soft", "Suaves"], ["eyes-narrow", "Focados"], ["eyes-happy", "Fechados"], ["eyes-lashes", "Cílios"]]} value={avatarConfig.parts.find((part) => part.startsWith('eyes-')) || 'eyes-round'} onChange={(value) => updateAvatarPart('eyes', value)} /></OptionSection>
-                <OptionSection label="SOBRANCELHAS"><ChoiceChips options={[["brows-natural", "Natural"], ["brows-bold", "Marcadas"], ["brows-thin", "Finas"], ["brows-determined", "Determinadas"], ["brows-arched", "Arqueadas"]]} value={avatarConfig.parts.find((part) => part.startsWith('brows-')) || 'brows-natural'} onChange={(value) => updateAvatarPart('brows', value)} /></OptionSection>
+                <OptionSection label="OLHOS"><ChoiceChips options={[["eyes-round", "Abertos"], ["eyes-soft", "Suaves"], ["eyes-narrow", "Focados"], ["eyes-happy", "Fechados"], ["eyes-lashes", "Cílios"], ["eyes-wink", "Piscando"]]} value={avatarConfig.parts.find((part) => part.startsWith('eyes-')) || 'eyes-round'} onChange={(value) => updateAvatarPart('eyes', value)} /></OptionSection>
+                <OptionSection label="SOBRANCELHAS"><ChoiceChips options={[["brows-natural", "Natural"], ["brows-bold", "Marcadas"], ["brows-thin", "Finas"], ["brows-determined", "Determinadas"], ["brows-arched", "Arqueadas"], ["brows-angry", "Irritadas"]]} value={avatarConfig.parts.find((part) => part.startsWith('brows-')) || 'brows-natural'} onChange={(value) => updateAvatarPart('brows', value)} /></OptionSection>
                 <OptionSection label="NARIZ"><ChoiceChips options={[["nose-small", "Pequeno"], ["nose-round", "Arredondado"], ["nose-wide", "Largo"]]} value={avatarConfig.parts.find((part) => part.startsWith('nose-')) || 'nose-round'} onChange={(value) => updateAvatarPart('nose', value)} /></OptionSection>
-                <OptionSection label="BOCA"><ChoiceChips options={[["mouth-smile", "Sorriso"], ["mouth-grin", "Aberta"], ["mouth-neutral", "Neutra"], ["mouth-smirk", "De lado"], ["mouth-lips", "Lábios"]]} value={avatarConfig.parts.find((part) => part.startsWith('mouth-')) || 'mouth-smile'} onChange={(value) => updateAvatarPart('mouth', value)} /></OptionSection>
+                <OptionSection label="BOCA"><ChoiceChips options={[["mouth-smile", "Sorriso"], ["mouth-grin", "Aberta"], ["mouth-open", "Surpresa"], ["mouth-laugh", "Riso"], ["mouth-frown", "Desagrado"], ["mouth-nervous", "Tensa"], ["mouth-neutral", "Neutra"], ["mouth-smirk", "De lado"], ["mouth-lips", "Lábios"]]} value={avatarConfig.parts.find((part) => part.startsWith('mouth-')) || 'mouth-smile'} onChange={(value) => updateAvatarPart('mouth', value)} /></OptionSection>
+                <OptionSection label="COR DOS OLHOS"><ColorChoices colors={avatarEyePalette} value={avatarConfig.colors.EYE} onChange={(value) => updateAvatarColor('EYE', value)} /></OptionSection>
               </View>}
               {avatarEditorTab === 'uniform' && <View style={styles.avatarEditorSection}>
                 <OptionSection label="MODELO DA CAMISA"><AvatarOptionRail options={avatarJerseyOptions} value={avatarJerseyId} config={avatarConfig} onSelect={(ids) => updateAvatarParts(ids)} /></OptionSection>
@@ -445,6 +478,8 @@ export default function ConfigureProfileScreen() {
                 <Pressable accessibilityRole="button" onPress={() => { updateAvatarColor('JERSEY', shieldConfig.colorPrimary); updateAvatarColor('TRIM', shieldConfig.colorSecondary); }} style={styles.matchColorsButton}><MaterialDesignIcons name="palette-outline" size={16} color="#C9F5A3" /><Text style={styles.matchColorsText}>USAR AS CORES DO MEU ESCUDO</Text></Pressable>
                 <OptionSection label="COR PRINCIPAL"><ColorChoices colors={kitPalette} value={avatarConfig.colors.JERSEY} onChange={(value) => updateAvatarColor('JERSEY', value)} /></OptionSection>
                 <OptionSection label="COR DE DETALHE"><ColorChoices colors={kitPalette} value={avatarConfig.colors.TRIM} onChange={(value) => updateAvatarColor('TRIM', value)} /></OptionSection>
+                <OptionSection label="NÚMERO DA CAMISA"><TextInput accessibilityLabel="Número do uniforme" value={String(avatarConfig.jerseyNumber || '')} onChangeText={(value) => updateAvatarSetting('jerseyNumber', value.replace(/\D/g, '').slice(0, 2))} placeholder="Escolha de 0 a 99" placeholderTextColor="#7892AE" keyboardType="number-pad" maxLength={2} style={styles.input} /></OptionSection>
+                <OptionSection label="COR DO NÚMERO"><ColorChoices colors={kitPalette} value={avatarConfig.colors.NUMBER} onChange={(value) => updateAvatarColor('NUMBER', value)} /></OptionSection>
                 <Pressable accessibilityRole="switch" accessibilityState={{ checked: avatarConfig.showCrest !== false }} onPress={() => { setAvatarConfig((current) => ({ ...current, showCrest: current.showCrest === false })); setAvatarTouched(true); setMessage(''); }} style={styles.toggleRow}><Text style={styles.toggleLabel}>Usar meu escudo no peito</Text><View style={[styles.toggleTrack, avatarConfig.showCrest !== false && styles.toggleTrackOn]}><View style={[styles.toggleKnob, avatarConfig.showCrest !== false && styles.toggleKnobOn]} /></View></Pressable>
                 {avatarConfig.showCrest !== false && <>
                   <OptionSection label="POSIÇÃO DO ESCUDO"><ChoiceChips options={[["right", "Peito direito"], ["center", "Centro do peito"]]} value={avatarConfig.crestPosition || 'right'} onChange={(value) => updateAvatarSetting('crestPosition', value)} /></OptionSection>
@@ -463,12 +498,14 @@ export default function ConfigureProfileScreen() {
                     style={styles.input}
                   />
                 </OptionSection>
+                <OptionSection label="COR DO PATROCÍNIO"><ColorChoices colors={kitPalette} value={avatarConfig.colors.SPONSOR} onChange={(value) => updateAvatarColor('SPONSOR', value)} /></OptionSection>
               </View>}
               {avatarEditorTab === 'extras' && <View style={styles.avatarEditorSection}>
-                <OptionSection label="ITENS DE ROSTO"><AvatarAccessoryChoices options={[["accessory-headband", "Bandana"], ["accessory-glasses", "Óculos"], ["accessory-freckles", "Sardas"], ["accessory-earrings", "Brincos"], ["accessory-facepaint", "Pintura"]]} selected={avatarConfig.parts} onToggle={toggleAvatarItem} /></OptionSection>
+                <OptionSection label="ACESSÓRIOS"><AvatarAccessoryChoices options={[["accessory-headband", "Bandana"], ["accessory-glasses", "Óculos"], ["accessory-freckles", "Sardas"], ["accessory-earrings", "Brincos"], ["accessory-facepaint", "Pintura"], ["accessory-cap", "Boné"], ["accessory-bucket-hat", "Chapéu"], ["accessory-headphones", "Fones"]]} selected={avatarConfig.parts} onToggle={toggleAvatarItem} /></OptionSection>
                 {avatarConfig.parts.includes('accessory-headband') && <OptionSection label="COR DA BANDANA"><ColorChoices colors={kitPalette} value={avatarConfig.colors.BANDANA} onChange={(value) => updateAvatarColor('BANDANA', value)} /></OptionSection>}
                 {avatarConfig.parts.includes('accessory-glasses') && <OptionSection label="COR DA ARMAÇÃO"><ColorChoices colors={kitPalette} value={avatarConfig.colors.GLASSES} onChange={(value) => updateAvatarColor('GLASSES', value)} /></OptionSection>}
                 {avatarConfig.parts.includes('accessory-facepaint') && <OptionSection label="COR DA PINTURA"><ColorChoices colors={kitPalette} value={avatarConfig.colors.ITEM} onChange={(value) => updateAvatarColor('ITEM', value)} /></OptionSection>}
+                {(avatarConfig.parts.includes('accessory-cap') || avatarConfig.parts.includes('accessory-bucket-hat') || avatarConfig.parts.includes('accessory-headphones')) && <OptionSection label="COR DO ACESSÓRIO"><ColorChoices colors={kitPalette} value={avatarConfig.colors.ITEM} onChange={(value) => updateAvatarColor('ITEM', value)} /></OptionSection>}
                 <OptionSection label="MUNHEQUEIRA"><ChoiceChips options={[["wrist-none", "Sem"], ["wrist-athletic", "Esportiva"]]} value={avatarConfig.parts.find((part) => part.startsWith('wrist-')) || 'wrist-none'} onChange={(value) => updateAvatarPart('wrist', value)} /></OptionSection>
                 {avatarConfig.parts.includes('wrist-athletic') && <OptionSection label="COR DA MUNHEQUEIRA"><ColorChoices colors={kitPalette} value={avatarConfig.colors.WRIST} onChange={(value) => updateAvatarColor('WRIST', value)} /></OptionSection>}
               </View>}
@@ -486,19 +523,21 @@ export default function ConfigureProfileScreen() {
                 <ReviewLine label="ESCUDERIA" value={formulaTeam?.[1] || '—'} />
               </View>
               {formulaTeam && <View style={styles.reviewFormula}><FormulaCarBadge color={formulaTeam[2]} size={94} /><Text style={styles.formulaName}>{formulaTeam[1]}</Text></View>}
-              <Text style={styles.futureNote}>Você poderá editar nome, time, escudo e avatar nas próximas visitas.</Text>
+              <Text style={styles.futureNote}>Depois da estreia, você poderá voltar para personalizar o escudo, o avatar e o uniforme.</Text>
             </View>}
 
             {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
           </ScrollView>
           <View style={styles.footer}>
             <View style={styles.actions}>
-              {step > 0 && <Pressable accessibilityRole="button" onPress={() => { setMessage(''); setStep((current) => current - 1); }} style={styles.backButton}><BackArrow /><Text style={styles.backText}>VOLTAR</Text></Pressable>}
-              <Pressable accessibilityRole="button" disabled={busy} onPress={step === 6 ? confirmProfile : nextStep} style={({ pressed }) => [styles.nextButton, pressed && !busy && styles.nextPressed, busy && styles.nextBusy]}>
-                {busy ? <ActivityIndicator color="#092447" /> : <><Text style={styles.nextText}>{step === 6 ? 'CONFIRMAR E ENTRAR' : 'CONTINUAR'}</Text><ForwardArrow color="#092447" /></>}
+              {isEditMode
+                ? <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.backButton}><BackArrow /><Text style={styles.backText}>CANCELAR</Text></Pressable>
+                : step > 0 && <Pressable accessibilityRole="button" onPress={() => { setMessage(''); setStep((current) => current - 1); }} style={styles.backButton}><BackArrow /><Text style={styles.backText}>VOLTAR</Text></Pressable>}
+              <Pressable accessibilityRole="button" disabled={busy} onPress={isEditMode ? saveEditedIdentity : step === 6 ? confirmProfile : nextStep} style={({ pressed }) => [styles.nextButton, pressed && !busy && styles.nextPressed, busy && styles.nextBusy]}>
+                {busy ? <ActivityIndicator color="#092447" /> : <><Text style={styles.nextText}>{isEditMode ? 'SALVAR ALTERAÇÕES' : step === 6 ? 'CONFIRMAR E ENTRAR' : 'CONTINUAR'}</Text>{!isEditMode && step !== 6 && <ForwardArrow color="#092447" />}</>}
               </Pressable>
             </View>
-            <Text style={styles.lockNote}>PERFIL OBRIGATÓRIO · CONFIRME PARA ENTRAR</Text>
+            {!isEditMode && <Text style={styles.lockNote}>PERFIL OBRIGATÓRIO · CONFIRME PARA ENTRAR</Text>}
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -801,6 +840,7 @@ const styles = StyleSheet.create({
   contentScroll: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#071735' },
   topbar: { minHeight: 43, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  editBack: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   brandName: { maxWidth: 195, color: '#EEF5FF', fontSize: 10, letterSpacing: .7, fontWeight: '900' },
   stepCount: { color: '#C9D8E9', fontSize: 11, fontWeight: '900', fontVariant: ['tabular-nums'] },

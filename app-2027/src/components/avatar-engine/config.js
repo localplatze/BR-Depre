@@ -10,11 +10,13 @@ export const DEFAULT_AVATAR_CONFIG = {
   colors: {
     SKIN: '#B97756', HAIR: '#241A18', JERSEY: '#126AC2', TRIM: '#A6F16A',
     EYE: '#49352D', ITEM: '#F2C94C', BANDANA: '#F2C94C', GLASSES: '#FFFFFF', WRIST: '#F2C94C',
+    NUMBER: '#F2C94C', SPONSOR: '#FFFFFF',
   },
   showCrest: true,
   crestPosition: 'right',
   crestSize: 'normal',
   sponsorText: '',
+  jerseyNumber: '',
 };
 
 export const AVATAR_LAYERS = {
@@ -101,6 +103,7 @@ export function normalizeAvatarConfig(saved) {
       crestPosition: saved.crestPosition === 'center' ? 'center' : 'right',
       crestSize: ['small', 'normal', 'large'].includes(saved.crestSize) ? saved.crestSize : 'normal',
       sponsorText: typeof saved.sponsorText === 'string' ? saved.sponsorText.slice(0, 18) : '',
+      jerseyNumber: typeof saved.jerseyNumber === 'string' || typeof saved.jerseyNumber === 'number' ? String(saved.jerseyNumber).replace(/\D/g, '').slice(0, 2) : '',
     };
   }
 
@@ -145,5 +148,6 @@ export function normalizeAvatarConfig(saved) {
     crestPosition: old.crestPosition === 'center' ? 'center' : 'right',
     crestSize: ['small', 'normal', 'large'].includes(old.crestSize) ? old.crestSize : 'normal',
     sponsorText: typeof old.sponsorText === 'string' ? old.sponsorText.slice(0, 18) : '',
+    jerseyNumber: typeof old.jerseyNumber === 'string' || typeof old.jerseyNumber === 'number' ? String(old.jerseyNumber).replace(/\D/g, '').slice(0, 2) : '',
   };
 }
