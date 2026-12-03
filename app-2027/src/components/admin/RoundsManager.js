@@ -6,7 +6,6 @@ import { database } from '../../services/firebaseDatabase';
 
 const SEASON = '2027';
 const ROUND_PATH = `seasons/${SEASON}/rounds`;
-const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const STATUS = [
   { id: 0, label: 'A Iniciar', icon: 'clock-outline' },
   { id: 1, label: 'Em Andamento', icon: 'play-circle-outline' },
@@ -66,6 +65,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [apiBusy, setApiBusy] = useState(false);
+  const [syncingRoundKey, setSyncingRoundKey] = useState(null);
   const [apiError, setApiError] = useState('');
   const [apiSuccess, setApiSuccess] = useState('');
   const [dateFrom, setDateFrom] = useState(localDateAfter(1));
@@ -294,6 +294,102 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
     } catch (cause) { Alert.alert('Falha ao excluir', cause?.message || 'Não foi possível excluir a rodada.'); }
   }
 
+  async function syncLiveScores(round) {
+    if (syncingRoundKey || Number(round.status) !== 1) return;
+    setSyncingRoundKey(round.key);
+    try {
+      const now = currentTimestamp();
+      const targets = toArray(round.matches).map((match, index) => ({ match, index }))
+        .filter(({ match }) => match?.apiProvider === 'espn' && match.apiFixtureId && match.apiLeagueCode && !match.finalResult)
+        .filter(({ match }) => isReadyForScoreSync(match.timestamp, now));
+      if (!targets.length) {
+        Alert.alert('Sem jogos ESPN para atualizar', 'A rodada ativa não tem jogos ESPN pendentes de resultado final.');
+        return;
+      }
+
+      const grouped = new Map();
+      targets.forEach((entry) => {
+        const date = espnDateForTimestamp(entry.match.timestamp);
+        if (!date) return;
+        const groupKey = `${entry.match.apiLeagueCode}:${date}`;
+        if (!grouped.has(groupKey)) grouped.set(groupKey, { league: entry.match.apiLeagueCode, date, entries: [] });
+        grouped.get(groupKey).entries.push(entry);
+      });
+      const groups = [...grouped.values()];
+      let failedQueries = 0;
+      const responses = await mapConcurrent(groups, 6, async (group) => {
+        try {
+          const events = await fetchScoreboard(group.league, group.date);
+          return { group, events };
+        } catch (error) {
+          failedQueries++;
+          return { group, events: [], error };
+        }
+      });
+      const updates = {};
+      const eventMap = new Map();
+      responses.forEach(({ group, events }) => {
+        const byId = new Map(events.map((event) => [String(event.id), event]));
+        group.entries.forEach(({ match, index }) => {
+          const event = byId.get(String(match.apiFixtureId));
+          if (event) eventMap.set(index, { match, event });
+        });
+      });
+
+      let checked = 0;
+      let updated = 0;
+      let finalized = 0;
+      let review = 0;
+      Object.entries(Object.fromEntries(eventMap)).forEach(([index, { match, event }]) => {
+        checked++;
+        const path = `${ROUND_PATH}/${round.key}/matches/${index}`;
+        const competitors = event.competitions?.[0]?.competitors || [];
+        const home = competitors.find((item) => item.homeAway === 'home') || competitors[0] || {};
+        const away = competitors.find((item) => item.homeAway === 'away') || competitors[1] || {};
+        const liveStatus = getEspnStatusShort(event.status?.type);
+        const homeScore = parseScore(home.score);
+        const awayScore = parseScore(away.score);
+        let changed = false;
+        if (match.liveStatus !== liveStatus) { updates[`${path}/liveStatus`] = liveStatus; changed = true; }
+        if (event.status?.period !== undefined && match.elapsed !== event.status.period) { updates[`${path}/elapsed`] = event.status.period; changed = true; }
+        if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
+          updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
+          changed = true;
+        }
+        updates[`${path}/lastScoreSyncAt`] = now;
+
+        if (liveStatus === 'FT') {
+          if (hasExtraTimeOrPenalties(event)) {
+            if (match.needsManualReview !== true) {
+              updates[`${path}/needsManualReview`] = true;
+              updates[`${path}/manualReviewReason`] = 'A ESPN indicou prorrogação ou disputa de pênaltis. Confira o placar do tempo regulamentar antes de confirmar.';
+              changed = true;
+            }
+            review++;
+          } else if (homeScore !== null && awayScore !== null) {
+            updates[`${path}/finalResult`] = { homeScore, awayScore };
+            updates[`${path}/finalResultSource`] = 'espn';
+            updates[`${path}/finalResultConfirmedAt`] = now;
+            updates[`${path}/needsManualReview`] = false;
+            updates[`${path}/manualReviewReason`] = null;
+            changed = true;
+            finalized++;
+          }
+        }
+        if (changed) updated++;
+      });
+
+      if (Object.keys(updates).length) {
+        if (finalized > 0) await createRoundBackup(round.key, round, 'sync-espn-final-results');
+        updates[`${ROUND_PATH}/${round.key}/lastScoreSyncAt`] = now;
+        await update(ref(database), updates);
+      }
+      Alert.alert('Placar atualizado', `${checked} jogo(s) conferido(s) · ${updated} atualizado(s) · ${finalized} resultado(s) final(is) registrado(s)${review ? ` · ${review} para revisão manual` : ''}${failedQueries ? ` · ${failedQueries} consulta(s) ESPN falharam` : ''}.`);
+    } catch (cause) {
+      Alert.alert('Falha na sincronização', cause?.message || 'Não foi possível consultar a ESPN. Tente novamente.');
+    } finally { setSyncingRoundKey(null); }
+  }
+
   const filteredFixtures = useMemo(() => showFilteredOut ? apiResults : apiResults.filter((fixture) => fixture.includedByDefault), [apiResults, showFilteredOut]);
   if (editorOpen) return <View style={styles.root}>
     <View style={styles.editorHeader}>
@@ -350,7 +446,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
   return <View style={styles.root}>
     <View style={styles.listHeader}><View style={styles.listHeadingCopy}><Text style={styles.eyebrow}>CALENDÁRIO · TEMPORADA 2027</Text><Text style={styles.title}>Rodadas</Text><Text style={styles.listSubtitle}>{rounds.length} cadastrada(s) · configure jogos, prazos e torneios válidos.</Text></View><Pressable accessibilityRole="button" onPress={openNewRound} style={styles.createButton}><MaterialDesignIcons name="plus" size={19} color="#092447" /><Text style={styles.createButtonText}>Nova rodada</Text></Pressable></View>
     <View style={styles.listFilters}><TextInput value={query} onChangeText={setQuery} placeholder="Buscar número, time ou ID" placeholderTextColor="#8299B2" style={styles.searchInput} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusFilters}>{[['all', 'Todas'], ...STATUS.map((item) => [String(item.id), item.label])].map(([id, label]) => <Pill key={id} label={label} selected={statusFilter === id} onPress={() => setStatusFilter(id)} />)}</ScrollView></View>
-    {error ? <View style={styles.emptyMatches}><MaterialDesignIcons name="cloud-alert-outline" size={28} color="#FFB5A9" /><Text style={styles.emptyTitle}>Lista indisponível</Text><Text style={styles.emptyDetail}>{error}</Text></View> : loading ? <View style={styles.loading}><ActivityIndicator size="large" color="#B9F276" /><Text style={styles.loadingText}>Carregando calendário…</Text></View> : visibleRounds.length ? <ScrollView contentContainerStyle={styles.roundList} showsVerticalScrollIndicator={false}>{visibleRounds.map((round) => <RoundCard key={round.key} round={round} onEdit={() => openEditRound(round)} onDelete={() => requestDelete(round)} />)}</ScrollView> : <View style={styles.emptyMatches}><MaterialDesignIcons name="calendar-blank-outline" size={28} color="#7591AF" /><Text style={styles.emptyTitle}>{rounds.length ? 'Nenhuma rodada nesse filtro' : 'Ainda não há rodadas'}</Text><Text style={styles.emptyDetail}>{rounds.length ? 'Altere a busca ou o status selecionado.' : 'Crie a primeira rodada da temporada 2027.'}</Text></View>}
+    {error ? <View style={styles.emptyMatches}><MaterialDesignIcons name="cloud-alert-outline" size={28} color="#FFB5A9" /><Text style={styles.emptyTitle}>Lista indisponível</Text><Text style={styles.emptyDetail}>{error}</Text></View> : loading ? <View style={styles.loading}><ActivityIndicator size="large" color="#B9F276" /><Text style={styles.loadingText}>Carregando calendário…</Text></View> : visibleRounds.length ? <ScrollView contentContainerStyle={styles.roundList} showsVerticalScrollIndicator={false}>{visibleRounds.map((round) => <RoundCard key={round.key} round={round} onEdit={() => openEditRound(round)} onDelete={() => requestDelete(round)} onSync={() => syncLiveScores(round)} syncing={syncingRoundKey === round.key} />)}</ScrollView> : <View style={styles.emptyMatches}><MaterialDesignIcons name="calendar-blank-outline" size={28} color="#7591AF" /><Text style={styles.emptyTitle}>{rounds.length ? 'Nenhuma rodada nesse filtro' : 'Ainda não há rodadas'}</Text><Text style={styles.emptyDetail}>{rounds.length ? 'Altere a busca ou o status selecionado.' : 'Crie a primeira rodada da temporada 2027.'}</Text></View>}
   </View>;
 }
 
@@ -358,11 +454,13 @@ function blankRound() {
   return { roundNumber: '', status: 0, tournamentConfig: Object.fromEntries(Object.entries(BLANK_TOURNAMENTS).map(([id, config]) => [id, { ...config }])), matches: [] };
 }
 
-function RoundCard({ round, onEdit, onDelete }) {
+function RoundCard({ round, onEdit, onDelete, onSync, syncing }) {
   const status = STATUS.find((item) => item.id === Number(round.status || 0)) || STATUS[0];
   const tournaments = Array.isArray(round.tournaments) ? round.tournaments : Object.entries(round.tournamentConfig || {}).filter(([, value]) => (typeof value === 'boolean' ? value : value?.enabled)).map(([id]) => id);
+  const lastSync = Number(round.lastScoreSyncAt) || 0;
   return <View style={styles.roundCard}>
     <View style={styles.roundCardTop}><View style={styles.numberBadge}><Text style={styles.numberBadgeLabel}>RODADA</Text><Text style={styles.numberBadgeValue}>{round.roundNumber || round.seqNumber || '—'}</Text></View><View style={styles.roundCardInfo}><View style={styles.roundCardMeta}><View style={[styles.statusDot, { backgroundColor: status.id === 1 ? '#B9F276' : status.id === 2 ? '#7DC5FF' : '#9AAFC4' }]} /><Text style={styles.roundStatus}>{status.label}</Text><Text style={styles.dotSep}>·</Text><Text style={styles.matchCount}>{toArray(round.matches).length} jogos</Text></View><Text style={styles.roundDate}>{formatDateTime(round.finishTimestamp || round.startTimestamp)}</Text><Text numberOfLines={2} style={styles.roundMatchNames}>{toArray(round.matches).slice(0, 2).map((match) => `${match.homeTeamName || match.externalHomeName || 'Time a definir'} × ${match.awayTeamName || match.externalAwayName || 'Time a definir'}`).join('  ·  ')}{toArray(round.matches).length > 2 ? `  +${toArray(round.matches).length - 2}` : ''}</Text></View><View style={styles.cardActions}><IconButton label="Editar rodada" icon="pencil-outline" onPress={onEdit} /><IconButton label="Excluir rodada" icon="delete-outline" danger onPress={onDelete} /></View></View>
+    {status.id === 1 && <View style={styles.liveSyncRow}><Text style={styles.liveSyncNote}>{lastSync ? `Última consulta · ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Placar ao vivo · ESPN'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Sincronizar placares ESPN da rodada ativa" disabled={syncing} onPress={onSync} style={[styles.liveSyncButton, syncing && styles.disabled]}>{syncing ? <ActivityIndicator size="small" color="#092447" /> : <MaterialDesignIcons name="sync" size={15} color="#092447" />}<Text style={styles.liveSyncButtonText}>{syncing ? 'Sincronizando…' : 'Sincronizar placares'}</Text></Pressable></View>}
     <View style={styles.roundTournamentTags}>{tournaments.map((id) => { const tournament = TOURNAMENTS.find((item) => item.id === id); return <View key={id} style={styles.roundTag}><Text style={styles.roundTagText}>{tournament?.label || id}</Text></View>; })}</View>
   </View>;
 }
@@ -413,15 +511,20 @@ function validateRoundForm(form, rounds, editingKey, seasonStatus) {
 
 async function fetchScoreboard(league, day) {
   const date = day.replace(/-/g, '');
-  const url = Platform.OS === 'web'
-    ? `/api/espn?resource=scoreboard&league=${encodeURIComponent(league)}&dates=${date}&limit=200`
-    : `${ESPN}/${encodeURIComponent(league)}/scoreboard?dates=${date}&limit=200`;
+  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app') ? window.location.origin : 'https://brdadepre.vercel.app');
+  const url = `${baseUrl}/api/espn?resource=scoreboard&league=${encodeURIComponent(league)}&dates=${date}&limit=200`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 9000);
   try {
     const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
-    if (!response.ok) throw new Error(`ESPN ${league} (${response.status})`);
-    const payload = await response.json();
+    const responseText = await response.text();
+    let payload;
+    try { payload = JSON.parse(responseText); }
+    catch {
+      if (!response.ok) throw new Error(`ESPN ${league} respondeu HTTP ${response.status}.`);
+      throw new Error('O serviço de placares respondeu em um formato inválido. Tente novamente em instantes.');
+    }
+    if (!response.ok) throw new Error(payload?.error || `ESPN ${league} (${response.status})`);
     return payload.events || [];
   } finally { clearTimeout(timeout); }
 }
@@ -464,6 +567,29 @@ function getEspnStatusShort(status) {
   if (status?.state === 'in' || name.includes('IN_PROGRESS')) return 'LIVE';
   if (name.includes('POSTPONED')) return 'PST';
   return 'NS';
+}
+
+function espnDateForTimestamp(timestamp) {
+  const value = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp || '');
+  if (!Number.isFinite(value)) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Manaus', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value));
+  const date = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
+  return `${date.year}-${date.month}-${date.day}`;
+}
+
+function isReadyForScoreSync(timestamp, now) {
+  const value = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp || '');
+  return !Number.isFinite(value) || now >= value - 30 * 60 * 1000;
+}
+
+function currentTimestamp() { return Date.now(); }
+
+function hasExtraTimeOrPenalties(event) {
+  const status = event.status || {};
+  const type = status.type || {};
+  const notes = (event.competitions?.[0]?.notes || []).map((note) => note.headline);
+  const details = [type.name, type.description, type.detail, type.shortDetail, status.displayClock, status.period, ...notes].filter(Boolean).join(' ').toLowerCase();
+  return /extra.?time|after extra|penalt|shoot.?out|\baet\b|\bpen\b/.test(details);
 }
 
 function getEspnTeamLogo(team) { return team?.logos?.[0]?.href || team?.logo || ''; }
@@ -515,6 +641,10 @@ const styles = StyleSheet.create({
   matchCount: { color: '#A8BDD3', fontSize: 9 },
   roundDate: { color: '#B9F276', fontSize: 10, fontWeight: '800', marginTop: 5 },
   roundMatchNames: { color: '#9FB4CA', fontSize: 9, lineHeight: 13, marginTop: 4 },
+  liveSyncRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 11, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.13)' },
+  liveSyncNote: { flex: 1, color: '#9CB2C8', fontSize: 8, fontWeight: '700' },
+  liveSyncButton: { minHeight: 34, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 9, backgroundColor: '#B9F276' },
+  liveSyncButtonText: { color: '#092447', fontSize: 8, fontWeight: '900' },
   cardActions: { flexDirection: 'row', gap: 4 },
   roundTournamentTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 11 },
   roundTag: { paddingHorizontal: 7, paddingVertical: 5, borderRadius: 7, backgroundColor: '#15334C' },

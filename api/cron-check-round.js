@@ -1,4 +1,5 @@
 import { sendEmail, calculateMatchPoints, getManausTimestamp } from './_shared.js';
+import { syncActive2027Scores } from './_sync-live-scores-2027.js';
 
 export const config = {
   maxDuration: 30
@@ -337,6 +338,13 @@ export default async function handler(req, res) {
   }
 
   const dryRun = req.query.dryRun === '1';
+  let liveScoreSync = null;
+  try {
+    liveScoreSync = await syncActive2027Scores({ dryRun });
+  } catch (error) {
+    console.error('[cron-check-round] Falha ao sincronizar placares 2027:', error?.message || error);
+    liveScoreSync = { error: 'A sincronização dos placares 2027 falhou nesta execução.' };
+  }
 
   try {
     const diagnostics = [];
@@ -349,7 +357,7 @@ export default async function handler(req, res) {
       'consulta de rodadas ativas'
     );
     if (!rounds || !Object.keys(rounds).length) {
-      return res.status(200).json({ success: true, dryRun, diagnostics, message: 'Nenhuma rodada ativa encontrada.' });
+      return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, message: 'Nenhuma rodada ativa encontrada.' });
     }
 
     diagnostics.push(`Rodadas ativas encontradas: ${Object.keys(rounds).length}`);
@@ -759,7 +767,7 @@ export default async function handler(req, res) {
       }
     }
 
-    return res.status(200).json({ success: true, dryRun, diagnostics, processed: log });
+    return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, processed: log });
   } catch (error) {
     console.error('Erro no cron-check-round:', error);
     return res.status(500).json({ error: 'Erro interno na checagem da rodada.', details: error.message });
