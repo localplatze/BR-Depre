@@ -23,6 +23,7 @@ export function kickoff(players, mode) {
     const side = Object.values(players).filter(player => !player.spectator && player.team === team);
     side.forEach((player, index) => {
       positions[player.uid] = {
+        team,
         x: mode.width * (team === 'blue' ? -.31 : .31),
         y: (index - (side.length - 1) / 2) * 48,
         vx: 0, vy: 0, stamina: 100, recharge: 0,
@@ -30,6 +31,39 @@ export function kickoff(players, mode) {
     });
   }
   return positions;
+}
+
+export function actionDirection(player, ball, input, kind) {
+  const passingWithInput = kind === 'pass' && Math.hypot(input.x, input.y) > .05;
+  const x = passingWithInput ? input.x : ball.x - player.x;
+  const y = passingWithInput ? input.y : ball.y - player.y;
+  const length = Math.hypot(x, y);
+  return length > .0001 ? { x: x / length, y: y / length } : null;
+}
+
+function restrictKickoff(body, mode, attacking) {
+  const side = body.team === 'blue' ? -1 : 1;
+  const radius = P.playerRadius;
+  if (!attacking) {
+    if (body.x * side < radius) {
+      body.x = radius * side;
+      if (body.vx * side < 0) body.vx = 0;
+    }
+  } else if (body.x * side >= 0) {
+    return;
+  }
+  const distance = Math.hypot(body.x, body.y);
+  const limit = mode.circle + (attacking ? -radius : radius);
+  if (attacking ? distance <= limit : distance >= limit) return;
+  const nx = distance ? body.x / distance : side;
+  const ny = distance ? body.y / distance : 0;
+  body.x = nx * limit;
+  body.y = ny * limit;
+  const speed = body.vx * nx + body.vy * ny;
+  if (attacking ? speed > 0 : speed < 0) {
+    body.vx -= speed * nx;
+    body.vy -= speed * ny;
+  }
 }
 
 function collide(a, b, radius, invA, invB, bounce) {
@@ -99,22 +133,22 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
     const input = inputs.get(uid) || idle;
     accelerate(body, input);
     const action = actions.get(uid);
-    if (!state.goalSide && action) {
-      const dx = ball.x - body.x, dy = ball.y - body.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance <= P.reach) {
-        const moving = action === 'pass' && Math.hypot(input.x, input.y) > .05;
-        const x = moving ? input.x : dx, y = moving ? input.y : dy;
-        const length = Math.hypot(x, y) || 1;
-        const power = action === 'pass' ? P.pass : P.shot;
-        ball.vx += x / length * power;
-        ball.vy += y / length * power;
-        if (action === 'shot') { body.vx *= .85; body.vy *= .85; }
+    if (action && --action.frames <= 0) actions.delete(uid);
+    if (!state.goalSide && action && (!state.kickoffTeam || body.team === state.kickoffTeam)) {
+      const distance = Math.hypot(ball.x - body.x, ball.y - body.y);
+      const direction = distance <= P.reach ? actionDirection(body, ball, input, action.kind) : null;
+      if (direction) {
+        const power = action.kind === 'pass' ? P.pass : P.shot;
+        ball.vx += direction.x * power;
+        ball.vy += direction.y * power;
+        if (action.kind === 'shot') { body.vx *= .85; body.vy *= .85; }
+        state.kickoffTeam = null;
+        state.coinFace = null;
+        actions.delete(uid);
         onTouch(uid);
       }
     }
   }
-  actions.clear();
   ball.vx *= P.ballDrag;
   ball.vy *= P.ballDrag;
   const speed = Math.hypot(ball.vx, ball.vy);
@@ -130,7 +164,12 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
         collide(body, entries[j][1], 2 * P.playerRadius, P.playerInvMass, P.playerInvMass, .3);
       }
       for (const post of posts) collide(body, post, P.playerRadius + P.postRadius, P.playerInvMass, 0, P.playerBounce);
-      if (!state.goalSide && collide(ball, body, P.ballRadius + P.playerRadius, P.ballInvMass, P.playerInvMass, .22)) onTouch(uid);
+      if (!state.goalSide && !state.kickoffTeam
+          && collide(ball, body, P.ballRadius + P.playerRadius, P.ballInvMass, P.playerInvMass, .22)) onTouch(uid);
+      if (state.kickoffTeam) restrictKickoff(body, mode, body.team === state.kickoffTeam);
+      if (state.kickoffTeam && body.team === state.kickoffTeam) {
+        collide(body, ball, P.playerRadius + P.ballRadius, P.playerInvMass, 0, 0);
+      }
       const limitX = halfX + P.margin - P.playerRadius, limitY = halfY + P.margin - P.playerRadius;
       wall(body, 'x', 'vx', -limitX, limitX, P.playerBounce);
       wall(body, 'y', 'vy', -limitY, limitY, P.playerBounce);

@@ -808,6 +808,70 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   pointer-events: none;
 }
 
+#kickoffStatus:not(:empty) {
+  position: absolute;
+  z-index: 6;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 7px;
+  background: #0b253be8;
+  color: #f5f8ff;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#gameRtcStatus:not(:empty) { top: 83px; }
+#shotGuide:not([hidden]) {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 13px;
+  transform-origin: left center;
+  transform: translateY(-50%) rotate(var(--shot-angle));
+  color: white;
+  opacity: .55;
+  pointer-events: none;
+}
+#shotGuide.is-in-range:not([hidden]) { opacity: .96; }
+#shotGuide i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  filter: drop-shadow(0 1px 1px #0b2b25);
+}
+.match-card {
+  position: fixed;
+  margin: auto;
+  max-height: calc(100dvh - 24px);
+  color: #f5f9ff;
+  border-color: #6b9ab6;
+  background: linear-gradient(145deg, #193e5d, #0c223b 70%);
+  box-shadow: 0 18px 45px #020a15aa;
+}
+.match-card::backdrop { background: #030d1bb8; }
+.match-card-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.match-card button { min-height: 40px; }
+.match-result { text-align: center; }
+.match-result-score { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+.match-result-score span {
+  display: grid;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #123d61;
+  color: #a7e3ff;
+  font-weight: 800;
+}
+.match-result-score span + span { background: #50283b; color: #ffbec4; }
+.match-result-score b { font-size: clamp(29px, 7dvh, 49px); line-height: 1.15; }
+
 .shell:has(.browser-heading) {
   min-height: 100dvh;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))

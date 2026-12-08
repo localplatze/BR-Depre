@@ -1,5 +1,5 @@
 import { drawPitch, pitchBounds } from './pitch-render.js';
-import { PHYSICS, fieldMode, kickoff, stepMatch } from './physics.js';
+import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithCustomToken, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -263,7 +263,13 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid) {
       next.state = roomData.state;
     }
     roomData = next;
-    if (next.status === 'finished') closeMatchTransport();
+    if (next.status === 'finished') {
+      closeMatchTransport();
+      cancelAnimationFrame(raf);
+      raf = 0;
+      showMatchResult(next);
+      return;
+    }
     else if (next.transport === 'webrtc') {
       connectMatch(id);
       matchTransport?.sync(Object.keys(next.players || {}));
@@ -302,7 +308,7 @@ function showRoom(){
   document.querySelector('#back').onclick=leaveRoom;
   document.querySelectorAll('[data-switch-team]').forEach(button=>button.onclick=()=>switchTeam(button.dataset.switchTeam));
   document.querySelector('#roomDuration')?.addEventListener('change',event=>updateRoomDuration(Number(event.currentTarget.value),event.currentTarget));
-  document.querySelector('#start')?.addEventListener('click',startMatch);
+  document.querySelector('#start')?.addEventListener('click',showCoinPicker);
   if (!document.querySelector('#matchConnection')) { const status = document.createElement('p'); status.id = 'matchConnection'; status.setAttribute('role', 'status'); root.prepend(status); }
 }
 async function updateRoomDuration(seconds,control){
@@ -326,14 +332,35 @@ async function switchTeam(team){
   try{const latest=(await get(ref(db,`admball/rooms/${roomId}`))).val(),players=latest?.players||{},mine=players[me.uid],count=Object.values(players).filter(p=>p&&!p.spectator&&p.team===team&&p.uid!==me.uid).length;if(latest?.status!=='waiting'){alert('A sala já começou; os times estão fechados.');return}if(count>=(latest.teamSize||1)){alert(`O time ${team==='blue'?'Azul':'Vermelho'} acabou de ficar completo.`);return}await runTransaction(ref(db,`admball/rooms/${roomId}/players/${me.uid}`),current=>({...current,...mine,uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team,spectator:false,joinedAt:current?.joinedAt||mine?.joinedAt||Date.now(),x:team==='blue'?145:655,y:250}));}
   catch(error){alert('Não foi possível trocar de time: '+error.message)}
 }
-async function startMatch() {
-  if (roomData.hostUid !== me.uid || roomData.status !== 'waiting') return;
+function showCoinPicker() {
+  if (document.querySelector('#matchCoin')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'matchCoin';
+  dialog.className = 'match-card dialog';
+  dialog.setAttribute('aria-labelledby', 'matchCoinTitle');
+  dialog.innerHTML = '<h2 id="matchCoinTitle">Cara ou coroa?</h2><p>Escolha um lado para o seu time. Quem ganhar o sorteio sai com a bola.</p><form method="dialog" class="match-card-actions"><button class="secondary" value="cancel">Voltar</button><button class="primary" value="Cara">Cara</button><button class="primary" value="Coroa">Coroa</button></form>';
+  dialog.addEventListener('close', () => {
+    const pick = dialog.returnValue;
+    dialog.remove();
+    if (pick === 'Cara' || pick === 'Coroa') {
+      startMatch(pick).catch(error => alert('Não foi possível iniciar a partida: ' + error.message));
+    }
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+async function startMatch(pick) {
+  if (!roomData || roomData.hostUid !== me.uid || roomData.status !== 'waiting') return;
   const players = Object.values(roomData.players || {}).filter(player => !player.spectator);
   if (!['blue', 'red'].every(team => players.some(player => player.team === team))) {
     alert('É preciso ter um jogador em cada time.');
     return;
   }
   if (players.some(player => player.uid !== me.uid && !matchTransport?.ready(player.uid))) return;
+  const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
+  const hostTeam = roomData.players[me.uid].team;
+  const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);
   const now = Date.now();
   finalizingMatch = false;
   await update(ref(db, `admball/rooms/${roomId}`), {
@@ -341,7 +368,7 @@ async function startMatch() {
     state: {
       positions: kickoff(roomData.players, fieldMode(roomData.teamSize)),
       ball: { x: 0, y: 0, vx: 0, vy: 0 },
-      score: [0, 0],
+      score: [0, 0], coinFace, kickoffTeam,
     },
   });
 }
@@ -354,6 +381,12 @@ function prepareGameScene(){
     scene.className = 'pitch-scene physical-pitch';
     scene.id = 'pitchScene';
     while (pitch.firstChild) scene.append(pitch.firstChild);
+    const aim = document.createElement('span');
+    aim.id = 'shotGuide';
+    aim.hidden = true;
+    aim.setAttribute('aria-hidden', 'true');
+    aim.innerHTML = '<i></i><i></i><i></i>';
+    scene.append(aim);
     pitch.append(scene);
   }
   const mode = fieldMode(roomData.teamSize);
@@ -403,7 +436,7 @@ function queueAction(uid, kind) {
   const now = performance.now();
   if (now - (actionTimes.get(uid) ?? -Infinity) < 130) return;
   actionTimes.set(uid, now);
-  liveActions.set(uid, kind);
+  liveActions.set(uid, { kind, frames: 12 });
 }
 
 function tick(t) {
@@ -442,10 +475,13 @@ function tick(t) {
           assistUid: ownGoal ? null : latestTouch?.assistUid, ownGoal,
         };
         goalPause = 42;
+        liveActions.clear();
         writeState({ goalEvent });
       }
       if (goalPause && --goalPause === 0) {
+        state.kickoffTeam = state.goalSide > 0 ? 'red' : 'blue';
         state.goalSide = null;
+        liveActions.clear();
         state.positions = kickoff(players, mode);
         state.ball = { x: 0, y: 0, vx: 0, vy: 0 };
         latestTouch = null;
@@ -468,6 +504,7 @@ function tick(t) {
   const position = state.positions?.[me.uid];
   sprintButton.style.setProperty('--charge', (position?.stamina ?? 100) / 100);
   paintActors(players);
+  paintKickoffAndAim(state, mine, mode);
   applyCamera(playing ? position : null, dt);
   document.querySelector('#clock').textContent = fmt(Math.max(0, Math.ceil((roomData.endsAt - Date.now()) / 1000)));
   document.querySelector('#score').textContent = state.score.join(' — ');
@@ -485,6 +522,7 @@ async function finishMatch(score) {
   finalizingMatch = true;
   try {
     await remove(ref(db, `admball/signals/${roomId}`)).catch(console.warn);
+    await onDisconnect(ref(db, `admball/rooms/${roomId}`)).cancel();
     await update(ref(db, `admball/rooms/${roomId}`), {
       status: 'finished',
       finishedAt: Date.now(),
@@ -496,6 +534,56 @@ async function finishMatch(score) {
   }
 }
 let lastWrite=0;
+
+function otherTeam(team) { return team === 'blue' ? 'red' : 'blue'; }
+function teamLabel(team) { return team === 'blue' ? 'Azul' : 'Vermelho'; }
+
+function paintKickoffAndAim(state, mine, mode) {
+  const status = document.querySelector('#kickoffStatus');
+  const aim = document.querySelector('#shotGuide');
+  const text = state.kickoffTeam
+    ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam)
+    : '';
+  if (status.textContent !== text) status.textContent = text;
+  const player = mine && !mine.spectator ? state.positions?.[me.uid] : null;
+  const ball = state.ball;
+  const distance = player ? Math.hypot(ball.x - player.x, ball.y - player.y) : Infinity;
+  const direction = player && distance <= 65 ? actionDirection(player, ball, axis, 'shot') : null;
+  aim.hidden = !direction || Boolean(state.goalSide)
+    || Boolean(state.kickoffTeam && mine?.team !== state.kickoffTeam);
+  if (aim.hidden) return;
+  const bounds = pitchBounds(mode);
+  aim.style.left = (0.5 + ball.x / bounds.width) * 100 + '%';
+  aim.style.top = (0.5 + ball.y / bounds.height) * 100 + '%';
+  aim.style.setProperty('--shot-angle', Math.atan2(direction.y, direction.x) + 'rad');
+  aim.classList.toggle('is-in-range', distance <= PHYSICS.reach);
+}
+
+function showMatchResult(match) {
+  if (document.querySelector('#matchResult')) return;
+  const [blue = 0, red = 0] = match.state?.score || [];
+  const winner = blue === red ? 'Empate' : teamLabel(blue > red ? 'blue' : 'red') + ' venceu';
+  const dialog = document.createElement('dialog');
+  dialog.id = 'matchResult';
+  dialog.className = 'match-card match-result dialog';
+  dialog.setAttribute('aria-labelledby', 'matchResultTitle');
+  dialog.innerHTML = `<h2 id="matchResultTitle">Fim de jogo</h2>
+    <div class="match-result-score"><span>Azul <b>${blue}</b></span><span>Vermelho <b>${red}</b></span></div>
+    <p>${winner}</p><form method="dialog"><button class="primary">Voltar ao lobby</button></form>`;
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    stopRoom?.();
+    stopRoom = null;
+    roomId = roomData = null;
+    sprintHeld = false;
+    document.querySelector('#game').style.display = 'none';
+    root.classList.remove('in-room');
+    root.style.display = 'block';
+    render();
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
 function paintActors(players){
   const layer=document.querySelector('#actors'),orb=document.querySelector('#matchBall');if(!layer||!orb)return;const active=new Set();
