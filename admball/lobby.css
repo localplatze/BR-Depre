@@ -696,6 +696,23 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .game .match-ball { width: clamp(19px, 4.9dvh, 34px); }
 .game .actions button:is(#kick, #pass, #sprint) { opacity: .78; }
 .game .actions button:is(#kick, #pass, #sprint):is(:active, :focus-visible) { opacity: 1; }
+.game .mobile-controls { z-index: 8; }
+.game .actions {
+  grid-template-columns: repeat(2, var(--touch-size));
+  gap: var(--touch-gap);
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+}
+.game .actions #pass { grid-area: 1 / 1 / 2 / 3; }
+.game .actions #kick { grid-area: 2 / 1; margin: 0; }
+.game .actions #sprint { grid-area: 2 / 2; margin: 0; }
+.game .actions button:is(#kick, #pass, #sprint) {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  opacity: .88;
+}
 
 .shell:has(.browser-heading) {
   min-height: 100dvh;
