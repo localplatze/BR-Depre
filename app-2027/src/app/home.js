@@ -335,10 +335,13 @@ export default function HomeScreen() {
           ))}
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Abrir minijogos ADMBall" onPress={() => router.push('/admball')} style={({ pressed }) => [{ backgroundColor: '#12345a', padding: 18, borderRadius: 14, marginTop: 20 }, pressed && styles.pressed]}>
-          <Text style={{ color: '#b9f276', fontWeight: '900', fontSize: 12 }}>MINIJOGOS</Text>
-          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 20, marginTop: 4 }}>ADMBall</Text>
-          <Text style={{ color: '#bfd2e4', marginTop: 4 }}>Salas, partidas e arquibancada</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Abrir catálogo de minijogos" onPress={() => router.push('/minijogos')} style={({ pressed }) => [styles.minigamesEntry, pressed && styles.minigamesEntryPressed]}>
+          <View style={styles.minigamesMark}><AppIcon name="ball" color="#C8EF8E" size={21} /></View>
+          <View style={styles.minigamesCopy}>
+            <Text style={styles.minigamesTitle}>Minijogos</Text>
+            <Text style={styles.minigamesSubtitle}>Partidas rápidas com a turma</Text>
+          </View>
+          <AppIcon name="arrow" color="#BED0E4" size={18} />
         </Pressable>
         <View style={[styles.sectionHead, styles.tournamentHead]}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>COMPETIÇÕES</Text>
@@ -949,6 +952,12 @@ const styles = StyleSheet.create({
   campaignStatusValue: { maxWidth: 104, color: '#C8E6A2', fontSize: 9, letterSpacing: .25, textAlign: 'right' },
   campaignCupValue: { color: '#8FE6FF' },
   campaignEliminatedValue: { color: '#FF817A' },
+  minigamesEntry: { minHeight: 76, marginHorizontal: 18, marginTop: 20, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: '#0D2D50', borderWidth: 1, borderColor: '#315478', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  minigamesEntryPressed: { opacity: .78, transform: [{ scale: .99 }] },
+  minigamesMark: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#173D54', borderWidth: 1, borderColor: '#4E7059', alignItems: 'center', justifyContent: 'center' },
+  minigamesCopy: { flex: 1 },
+  minigamesTitle: { color: '#F5F8FD', fontSize: 15, fontWeight: '900' },
+  minigamesSubtitle: { color: '#B7C9DC', fontSize: 11, marginTop: 3 },
   beltPodiumPanel: { marginHorizontal: 18, marginTop: 18, padding: 14, borderRadius: 16, backgroundColor: '#18283E', borderWidth: 1, borderColor: '#79683D' },
   beltPodiumHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 },
   beltPodiumHeaderCopy: { flex: 1 },

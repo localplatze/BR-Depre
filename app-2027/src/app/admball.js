@@ -4,14 +4,18 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
-import { database, onValue, ref } from '../services/firebaseDatabase';
+import { database, get, onValue, ref } from '../services/firebaseDatabase';
+import { makeTeamInitials } from '../components/IdentityArt';
+import { normalizeAvatarConfig } from '../components/avatar-engine/config';
+import { avatarXml } from '../components/avatar-engine/Avatar';
 
 const GAME_URL = 'https://brdadepre.vercel.app/admball';
-const PROFILE_FIELDS = ['name', 'customTeamName', 'shieldUrl', 'shieldConfig', 'useCustomShield'];
+const PROFILE_FIELDS = ['name', 'customTeamName', 'team', 'teamId', 'teamImage', 'favoriteTeam', 'shieldUrl', 'shieldConfig', 'customShield', 'useCustomShield', 'avatarConfig'];
 
 export default function AdmballScreen() {
   const router = useRouter();
   const webView = useRef(null);
+  const identitySendInFlight = useRef(null);
   const [uid, setUid] = useState(null);
   const [profile, setProfile] = useState({});
   const [loading, setLoading] = useState(true);
@@ -48,19 +52,43 @@ export default function AdmballScreen() {
     return () => subscription.remove();
   }, [router]);
 
-  const sendIdentity = async () => {
-    if (!uid) return;
-    const idToken = await auth.currentUser?.getIdToken();
-    webView.current?.postMessage(JSON.stringify({
-      type: 'ADMBALL_APP_IDENTITY',
-      idToken,
-      player: {
-        uid,
-        name: profile.name || auth.currentUser?.displayName || 'Jogador',
-        teamName: profile.customTeamName || 'Time sem nome',
-        shield: profile.useCustomShield && profile.shieldConfig ? { config: profile.shieldConfig } : { url: profile.shieldUrl || null },
-      },
-    }));
+  const sendIdentity = () => {
+    if (!uid) return Promise.resolve();
+    if (identitySendInFlight.current) return identitySendInFlight.current;
+    identitySendInFlight.current = (async () => {
+      try {
+        const user = auth.currentUser;
+        const idToken = await user?.getIdToken();
+        if (!idToken) throw new Error('missing_id_token');
+        const values = await Promise.all(PROFILE_FIELDS.map(async (field) => {
+          try { return (await get(ref(database, `users/${uid}/${field}`))).val(); }
+          catch { return profile[field]; }
+        }));
+        const currentProfile = { ...profile, ...Object.fromEntries(PROFILE_FIELDS.map((field, index) => [field, values[index] ?? profile[field]])) };
+        const club = typeof currentProfile.team === 'object' ? currentProfile.team : {};
+        const favoriteTeam = typeof currentProfile.favoriteTeam === 'object' ? currentProfile.favoriteTeam : {};
+        const crestConfig = currentProfile.shieldConfig || currentProfile.customShield?.config;
+        const customCrest = currentProfile.useCustomShield === true
+          ? (crestConfig ? { config: crestConfig } : { url: typeof currentProfile.customShield === 'string' ? currentProfile.customShield : currentProfile.shieldUrl || null })
+          : { url: currentProfile.shieldUrl || favoriteTeam.logo || club.image || club.logo || currentProfile.teamImage || null };
+        const normalizedAvatar = currentProfile.avatarConfig ? normalizeAvatarConfig(currentProfile.avatarConfig) : null;
+        const avatarSvg = normalizedAvatar ? avatarXml(normalizedAvatar) : null;
+        webView.current?.postMessage(JSON.stringify({
+          type: 'ADMBALL_APP_IDENTITY',
+          idToken,
+          player: {
+            uid,
+            name: currentProfile.name || user?.displayName || 'Jogador',
+            teamName: currentProfile.customTeamName || 'Time sem nome',
+            shield: { ...customCrest, initials: makeTeamInitials(currentProfile.customTeamName || currentProfile.name || 'FC') },
+            avatarSvg,
+          },
+        }));
+      } catch (error) {
+        webView.current?.postMessage(JSON.stringify({ type: 'ADMBALL_APP_IDENTITY_ERROR', code: error?.code || 'identity_unavailable' }));
+      }
+    })().finally(() => { identitySendInFlight.current = null; });
+    return identitySendInFlight.current;
   };
 
   const onMessage = (event) => {
