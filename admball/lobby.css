@@ -406,3 +406,129 @@
   .goal-avatar { width: 42px; height: 42px; flex-basis: 42px; }
 }
 @media (prefers-reduced-motion: reduce) { .goal-banner.show { animation-duration: .01ms; } }
+
+/* ADMBall room browser and lobby: stadium identity with player-first hierarchy. */
+body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f4 100%), url('/admball/lobby-stadium.png') center 38% / cover fixed, #071735; }
+.shell { width: min(100%, 1480px); max-width: 1480px; min-height: 100dvh; padding: clamp(16px, 3.2vw, 46px); background: linear-gradient(90deg, #071735d9, #071735a8 52%, #071735d9); }
+.shell > header { padding-bottom: 17px; border-bottom-color: #dcecff38; }
+.shell .mark { width: 46px; height: 46px; border-color: #b8d7f08c; border-radius: 14px; background: #0b2341e8; box-shadow: 0 4px 14px #020b1c70; }
+.shell .brand strong { font-size: 22px; }
+.shell .profile { gap: 12px; }
+.shell .intro { padding: clamp(20px, 4vh, 42px) 0 18px; }
+.shell .intro h1 { font-size: clamp(32px, 5.2vw, 58px); letter-spacing: -.045em; text-shadow: 0 3px 12px #0210259c; }
+.shell .intro p { margin-top: 10px; font-size: clamp(14px, 1.4vw, 17px); }
+.shell .toolbar { margin: 20px 0 15px; }
+.shell .tab, .shell .toolbar > .primary { min-height: 50px; padding-inline: 18px; border-radius: 11px; font-size: 14px; }
+.shell .tab.active, .shell .toolbar > .primary { box-shadow: 0 4px 0 #6cae40; }
+.open-match { grid-template-columns: minmax(0, 1fr) 178px; gap: 11px 22px; padding: clamp(16px, 2.2vw, 25px); border-radius: 17px; background: linear-gradient(110deg, #102e4bef, #0b2140f2 58%, #102643ef); }
+.room-match-heading { gap: 16px; }
+.match-state { font-size: 10px; }
+.room-format { padding: 7px 10px; font-size: 11px; }
+.room-host-row { gap: 12px; }
+.room-host-art { width: 48px; height: 52px; }
+.room-host-crest { width: 46px; height: 46px; border-radius: 13px; }
+.room-host-row small { font-size: 9px; }
+.room-host-row strong { font-size: 16px; }
+.room-host-row em { font-size: 11px; }
+.room-versus-roster { grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); gap: 9px; }
+.room-side { min-height: 82px; padding: 10px 12px; border-radius: 12px; }
+.room-side-label { font-size: 10px; }
+.room-side-label small { font-size: 10px; }
+.room-roster { gap: 7px 12px; margin-top: 8px; }
+.room-member { gap: 7px; }
+.room-member b { max-width: 150px; font-size: 12px; }
+.room-member > i { padding: 2px 5px; font-size: 8px; }
+.room-player-art { width: 30px; height: 34px; }
+.room-player-art .identity-shield { width: 13px; height: 14px; }
+.room-crest, .room-open-seat { width: 25px; height: 25px; flex-basis: 25px; }
+.room-open-seat { font-size: 14px; }
+.room-member-open b { font-size: 10px; }
+.room-versus { font-size: 14px; }
+.open-match-actions { min-width: 0; gap: 8px; }
+.open-match-actions button { min-height: 46px; border-radius: 10px; font-size: 10px; }
+.open-match-actions small { font-size: 9px; }
+.open-match-actions .room-delete { margin-top: 4px; }
+.room-in-play .room-format { border-color: #b9f27670; }
+.identity-avatar-only .player-avatar-image { border-radius: 50%; }
+.identity-empty { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 1px dashed #b8cadb80; border-radius: 50%; background: #102a46; color: #dce8f4; font-size: 14px; font-weight: 900; }
+.lobby-heading h1 { font-size: clamp(22px, 4.4vh, 36px); }
+.lobby-host { font-size: 9px; }
+.lobby-match-meta { align-items: stretch; }
+.lobby-match-meta div { min-width: 84px; padding: 7px 11px; }
+.lobby-match-meta small { font-size: 8px; }
+.lobby-match-meta strong { font-size: 15px; line-height: 18px; }
+.lobby-duration-meta { display: grid; align-content: center; gap: 4px; }
+.duration-select { width: 96px; min-height: 38px; padding: 0 9px; border: 1px solid #c6ef91a0; border-radius: 9px; outline: none; background: #102d42; color: #eff8e7; font: inherit; font-size: 14px; font-weight: 950; }
+.duration-select:disabled { opacity: .65; }
+.team-panel { padding: clamp(9px, 1.5vw, 18px); border-radius: 16px; }
+.team-panel > header { min-height: 43px; }
+.team-panel > header small { font-size: 8px; }
+.team-panel > header h2 { font-size: clamp(18px, 2.8vh, 26px); }
+.team-count { font-size: clamp(22px, 3.5vh, 34px); }
+.player-slots { grid-auto-rows: minmax(46px, 1fr); gap: 7px; }
+.lobby-player { min-height: 46px; gap: 10px; padding: 5px 9px; border-radius: 11px; }
+.lobby-player-art { width: 42px; height: 48px; }
+.lobby-player-copy strong { font-size: clamp(12px, 2.1vh, 16px); line-height: 19px; }
+.lobby-player-copy small { font-size: clamp(9px, 1.5vh, 11px); line-height: 14px; }
+.lobby-connected { width: 9px; height: 9px; flex-basis: 9px; }
+.team-select { min-height: 44px; border-radius: 10px; font-size: 10px; letter-spacing: .04em; }
+.team-full { min-height: 44px; font-size: 9px; }
+.versus-mark span { width: clamp(44px, 6vw, 68px); height: clamp(44px, 6vw, 68px); font-size: clamp(17px, 2.7vh, 24px); }
+.lobby-spectators { min-height: 44px; padding: 6px 12px; }
+.spectator-heading strong { font-size: 10px; }
+.spectator-heading small { font-size: 9px; }
+.spectator-chip { font-size: 9px; }
+.lobby-footer { min-height: 66px; }
+.lobby-ready-copy strong { font-size: 12px; line-height: 16px; }
+.lobby-ready-copy small { font-size: 9px; line-height: 13px; }
+.lobby-start { min-width: 220px; min-height: 52px; border-radius: 13px; background: linear-gradient(180deg, #d2fb89, #a9e765); border-color: #e6ffc2; font-size: 13px; box-shadow: 0 4px 0 #5e9c3e, 0 8px 16px #020b1c70; }
+.lobby-start:disabled { box-shadow: none; }
+@media (max-width: 620px) {
+  .shell { padding: 16px max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
+  .shell .intro h1 { font-size: clamp(29px, 8vw, 40px); }
+  .open-match { grid-template-columns: minmax(0, 1fr) 132px; gap: 9px 11px; padding: 13px; }
+  .room-host-art { width: 40px; height: 44px; }
+  .room-host-row strong { font-size: 14px; }
+  .room-side { min-height: 68px; padding: 8px; }
+  .room-member b { max-width: 94px; font-size: 10px; }
+  .room-player-art { width: 26px; height: 30px; }
+  .open-match-actions button { min-height: 43px; font-size: 9px; }
+  .lobby-player-art { width: 34px; height: 40px; }
+  .lobby-player-copy strong { font-size: 11px; }
+  .lobby-player-copy small { font-size: 9px; }
+  .team-select { min-height: 42px; font-size: 9px; }
+}
+@media (max-width: 420px) {
+  .open-match { grid-template-columns: minmax(0, 1fr); }
+  .room-match-heading,.room-host-row,.room-versus-roster,.open-match-actions { grid-column: 1; }
+  .room-versus-roster { grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); }
+  .room-side { min-height: 64px; }
+  .open-match-actions { grid-template-columns: 1fr 1fr; }
+  .open-match-actions small { grid-column: 1 / -1; }
+}
+@media (max-height: 460px) {
+  .lobby-content { gap: 5px; padding-block: 4px; }
+  .lobby-heading h1 { font-size: clamp(20px, 4.5vh, 28px); }
+  .lobby-match-meta div { padding: 5px 8px; }
+  .lobby-match-meta strong { font-size: 12px; line-height: 15px; }
+  .duration-select { min-height: 32px; font-size: 12px; }
+  .team-panel { gap: 4px; padding: 6px 8px; }
+  .team-panel > header { min-height: 31px; }
+  .team-panel > header h2 { font-size: 17px; }
+  .player-slots { grid-auto-rows: minmax(29px, 1fr); gap: 3px; }
+  .lobby-player { min-height: 29px; padding: 2px 6px; }
+  .lobby-player-art { width: 29px; height: 34px; }
+  .lobby-player-copy strong { font-size: 11px; line-height: 14px; }
+  .lobby-player-copy small { font-size: 8px; line-height: 10px; }
+  .team-select,.team-full { min-height: 35px; font-size: 8px; }
+  .lobby-spectators { min-height: 32px; }
+  .lobby-footer { min-height: 48px; }
+  .lobby-ready-copy strong { font-size: 10px; line-height: 12px; }
+  .lobby-ready-copy small { font-size: 8px; line-height: 10px; }
+  .lobby-start { min-width: 175px; min-height: 39px; font-size: 10px; }
+}.room-side { display: grid; grid-template-rows: auto 1fr auto; align-content: start; }
+.room-team-join { width: 100%; min-height: 42px; margin-top: 9px; padding: 7px 10px; border: 1px solid #9dd7ff80; border-radius: 9px; background: linear-gradient(180deg, #2184c4, #155885); color: #fff; font-size: 10px; font-weight: 950; }
+.room-team-join.room-join-red { border-color: #ffc3ad75; background: linear-gradient(180deg, #c14d50, #853744); }
+.room-team-join:disabled { border-color: #6f8395; background: #263e54; color: #aebdca; cursor: not-allowed; }
+.room-side-red .room-member-open .room-open-seat { border-color: #ffc3ad80; }
+@media (max-width: 620px) { .room-team-join { min-height: 40px; font-size: 9px; } }

@@ -27,7 +27,7 @@ export default function MinigamesScreen() {
 
         <View style={styles.intro}>
           <Text accessibilityRole="header" style={styles.title}>Partiu jogar?</Text>
-          <Text style={styles.subtitle}>Escolhe uma partida rápida e chama a turma.</Text>
+          <Text style={styles.subtitle}>Venha conhecer a bola do ADM</Text>
         </View>
 
         <Pressable
