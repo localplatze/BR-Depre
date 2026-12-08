@@ -1,13 +1,14 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CryingBallLogo } from './CryingBallLogo';
+import { updateProfile } from 'firebase/auth';
 import Svg, { Path } from 'react-native-svg';
-import { auth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword } from '../services/firebaseAuth';
-import { database, get, ref } from '../services/firebaseDatabase';
-import { isPlayerSetupComplete } from '../services/onboardingSession';
+import { auth, createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword } from '../services/firebaseAuth';
+import { database, get, ref, set } from '../services/firebaseDatabase';
+import { isPersonalInfoComplete, isPlayerSetupComplete } from '../services/onboardingSession';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 
@@ -21,12 +22,33 @@ export function AuthScreen({ mode }) {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const passwordInput = useRef(null);
+  const creatingAccount = useRef(false);
+  const registrationSubmitted = useRef(false);
 
   useEffect(() => onAuthStateChanged(auth, async (user) => {
     if (!user) return;
+    if (isRegister && (creatingAccount.current || registrationSubmitted.current)) return;
     try {
-      const snapshot = await get(ref(database, `users/${user.uid}`));
-      router.replace(isPlayerSetupComplete(snapshot.val()) ? '/home' : '/configurar-perfil');
+      const [snapshot, eligibleSnapshot, privateSnapshot] = await Promise.all([
+        get(ref(database, `users/${user.uid}`)),
+        get(ref(database, `seasons/2027/members/${user.uid}/eligible`)).catch(() => null),
+        get(ref(database, `privateUsers/${user.uid}`)).catch(() => null),
+      ]);
+      const profile = snapshot.val() || {};
+      const setupComplete = isPlayerSetupComplete(profile);
+      const approvalStatus = String(profile.approval?.status || profile.approvalStatus || '').toLowerCase();
+      const approved = ['approved', 'aprovado', 'aprovada'].includes(approvalStatus)
+        || eligibleSnapshot?.val?.() === true
+        || (!approvalStatus && profile.onboardingComplete === true);
+      if (!setupComplete || !isPersonalInfoComplete(privateSnapshot?.val?.())) {
+        router.replace('/configurar-perfil');
+        return;
+      }
+      if (!approved && ['pending', 'rejected', 'recusado', 'recusada', 'suspended', 'suspenso', 'suspensa'].includes(approvalStatus)) {
+        router.replace('/aprovacao');
+        return;
+      }
+      router.replace('/home');
     } catch {
       setMessage('Não foi possível conferir seu perfil. Tente novamente.');
     }
@@ -45,16 +67,40 @@ export function AuthScreen({ mode }) {
       setMessage('A senha precisa ter pelo menos 6 caracteres.');
       return;
     }
-    if (isRegister) {
-      setMessage('O cadastro será liberado em breve. Para entrar, use uma conta já aprovada.');
-      return;
-    }
     setBusy(true);
     setMessage('');
     try {
+      if (isRegister) {
+        creatingAccount.current = true;
+        const normalizedEmail = email.trim().toLowerCase();
+        const fullName = name.trim().replace(/\s+/g, ' ');
+        const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+        const now = Date.now();
+        try {
+          await updateProfile(credential.user, { displayName: fullName });
+          await set(ref(database, `users/${credential.user.uid}`), {
+            name: fullName,
+            email: normalizedEmail,
+            createdAt: now,
+            accountStatus: 'created',
+            approval: { status: 'pending', requestedAt: now },
+          });
+        registrationSubmitted.current = true;
+        } catch (error) {
+          await credential.user.delete().catch(() => {});
+          throw error;
+        }
+        Alert.alert('Cadastro realizado', 'Sua conta foi criada. Complete o perfil; a entrada na temporada será confirmada pelo administrador.', [
+          { text: 'Continuar', onPress: () => router.replace('/configurar-perfil') },
+        ]);
+        return;
+      }
       await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
     } catch (error) {
       const messages = {
+        'auth/email-already-in-use': 'Este e-mail já tem uma conta. Entre ou recupere a senha.',
+        'auth/weak-password': 'Escolha uma senha com pelo menos 6 caracteres.',
+        'auth/invalid-email': 'Confira o formato do e-mail.',
         'auth/invalid-credential': 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
         'auth/wrong-password': 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
         'auth/user-not-found': 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
@@ -65,6 +111,7 @@ export function AuthScreen({ mode }) {
       };
       setMessage(messages[error.code] || 'Não foi possível entrar agora. Tente novamente em instantes.');
     } finally {
+      creatingAccount.current = false;
       setBusy(false);
     }
   }
@@ -106,7 +153,7 @@ export function AuthScreen({ mode }) {
             <View style={styles.brand}><CryingBallLogo size={50} animated={false} decorative /><Text style={styles.brandName}>BRASILEIRÃO{ '\n' }DA DEPRESSÃO</Text></View>
             <>
             <Text accessibilityRole="header" style={styles.title}>{isRegister ? 'VEM PRA TURMA.' : 'ENTRE NO JOGO.'}</Text>
-            <Text style={styles.subtitle}>{isRegister ? 'Monte seu acesso. A entrada depende da aprovação do administrador.' : 'Entre para acompanhar seus palpites e disputar a temporada.'}</Text>
+            <Text style={styles.subtitle}>{isRegister ? 'Crie seu acesso e complete o perfil. A entrada na temporada será confirmada pelo administrador.' : 'Entre para acompanhar seus palpites e disputar a temporada.'}</Text>
 
             {isRegister && <Field label="SEU NOME" value={name} onChangeText={(value) => { setName(value); setMessage(''); }} placeholder="Como a turma te conhece?" autoComplete="name" />}
             <Field label="E-MAIL" value={email} onChangeText={(value) => { setEmail(value); setMessage(''); }} placeholder="voce@email.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} />

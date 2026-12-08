@@ -11,7 +11,7 @@ const ITEMS = [
   { label: 'Perfil', icon: 'account-outline', path: '/perfil' },
 ];
 
-const MAIN_ROUTES = new Set(['/home', '/palpites', '/superliga', '/resta-um', '/resenha', '/perfil', '/conquistas', '/notificacoes', '/sala-trofeus']);
+const MAIN_ROUTES = new Set(['/home', '/palpites', '/superliga', '/resta-um', '/recopa', '/libertadores', '/cinturao', '/formula-depre', '/resenha', '/perfil', '/conquistas', '/notificacoes', '/sala-trofeus']);
 
 export default function AppBottomNavigation() {
   const pathname = usePathname();

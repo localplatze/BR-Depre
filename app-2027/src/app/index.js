@@ -7,7 +7,7 @@ import Svg, { Path } from 'react-native-svg';
 import { CryingBallLogo } from '../components/CryingBallLogo';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
 import { database, get, ref } from '../services/firebaseDatabase';
-import { isPlayerSetupComplete } from '../services/onboardingSession';
+import { isPersonalInfoComplete, isPlayerSetupComplete } from '../services/onboardingSession';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 
@@ -31,8 +31,17 @@ export default function WelcomeScreen() {
         return;
       }
       try {
-        const snapshot = await get(ref(database, `users/${user.uid}`));
-        if (alive) router.replace(isPlayerSetupComplete(snapshot.val()) ? '/home' : '/configurar-perfil');
+        const [snapshot, eligibleSnapshot, privateSnapshot] = await Promise.all([
+          get(ref(database, `users/${user.uid}`)),
+          get(ref(database, `seasons/2027/members/${user.uid}/eligible`)).catch(() => null),
+          get(ref(database, `privateUsers/${user.uid}`)).catch(() => null),
+        ]);
+        const profile = snapshot.val() || {};
+        const approval = String(profile.approval?.status || profile.approvalStatus || '').toLowerCase();
+        const approved = ['approved', 'aprovado', 'aprovada'].includes(approval)
+          || eligibleSnapshot?.val?.() === true
+          || (!approval && profile.onboardingComplete === true);
+        if (alive) router.replace(!isPlayerSetupComplete(profile) || !isPersonalInfoComplete(privateSnapshot?.val?.()) ? '/configurar-perfil' : approved ? '/home' : '/aprovacao');
       } catch {
         if (alive) router.replace('/home');
       }

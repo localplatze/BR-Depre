@@ -19,6 +19,7 @@ if (!admin.apps.length) {
 }
 
 export const db = admin.database();
+export { admin };
 
 // 2. Transmissor de E-mail (SMTP Gmail)
 export const transporter = nodemailer.createTransport({

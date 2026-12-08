@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
@@ -10,7 +10,7 @@ import { CrestGlyph, CrestMiniature, FormulaCarBadge, PlayerAvatar, PlayerCrest,
 import { AVATAR_LAYERS, DEFAULT_AVATAR_CONFIG, normalizeAvatarConfig, replaceAvatarPart, setAvatarColor, toggleAvatarAccessory } from '../components/avatar-engine/config';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
 import { database, get, ref, update } from '../services/firebaseDatabase';
-import { isPlayerSetupComplete, markProfileSetupComplete } from '../services/onboardingSession';
+import { isPersonalInfoComplete, isPlayerSetupComplete, markProfileSetupComplete } from '../services/onboardingSession';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 const TEAM_COLORS = [
@@ -27,7 +27,7 @@ const STEP_TITLES = [
   'Escolha sua escuderia', 'Crie um escudo com a sua cara', 'Monte seu avatar', 'Sua ficha de estreia',
 ];
 const STEP_COPY = [
-  'Nome e sobrenome deixam a tabela e a resenha mais claras.',
+  'Informe seu nome, nascimento e chave Pix para concluir seu cadastro.',
   'Esse nome representa você nos torneios e na classificação.',
   'Escolha um clube da lista. O escudo aparece junto para facilitar.',
   'Selecione um carro para a temporada. Capacete e pintura seguem as cores da equipe.',
@@ -35,11 +35,12 @@ const STEP_COPY = [
   'Ajuste traços, cabelo, expressão, uniforme e acessórios. A prévia muda a cada escolha.',
   'Confira seu nome, seus escudos e seu avatar antes de entrar na temporada.',
 ];
+const PIX_KEY_TYPES = [['cpf', 'CPF'], ['email', 'E-mail'], ['phone', 'Telefone'], ['random', 'Aleatória']];
 const DEFAULT_SHIELD = { shape: 'ogival', pattern: 'v-stripes', colorPrimary: '#0A8058', colorSecondary: '#0B365B', colorTertiary: '#F2C94C', colorBorder: '#F2C94C', colorIcon: '#FFFFFF', colorText: '#08182D', selectedIcon: 'soccer', showAbbr: true };
 const shieldShapes = [['ogival', 'Clássico'], ['english', 'Inglês'], ['french', 'Francês'], ['portuguese', 'Português'], ['fortress', 'Muralha'], ['scalloped', 'Recortado'], ['round', 'Redondo'], ['diamond', 'Losango'], ['retro', 'Retrô'], ['crown', 'Coroa'], ['hexagon', 'Hexagonal'], ['spanish', 'Ibérico'], ['square', 'Quadrado'], ['pennant', 'Flâmula'], ['oval', 'Oval'], ['winged', 'Alado']];
 const shieldPatterns = [['v-stripes', 'Verticais'], ['h-stripes', 'Horizontais'], ['diagonal', 'Faixa direita'], ['diagonal_inv', 'Faixa esquerda'], ['sash', 'Faixa cruzada'], ['central', 'Faixa central'], ['halves', 'Metades'], ['quarters', 'Quadros'], ['quarters-alt', 'Quadros diagonais'], ['checkerboard', 'Xadrez'], ['chevron', 'Chevron'], ['cross', 'Cruz'], ['pinstripes', 'Finos'], ['hoops', 'Aros'], ['tricolor', 'Tricolor'], ['solid', 'Liso']];
-const shieldIcons = [['soccer', 'Bola'], ['trophy', 'Taça'], ['crown', 'Coroa'], ['lightning-bolt', 'Raio'], ['fire', 'Chama'], ['star', 'Estrela'], ['anchor', 'Âncora'], ['shield-star', 'Escudo'], ['whistle', 'Apito'], ['shoe-cleat', 'Chuteira'], ['flag-checkered', 'Bandeira'], ['bird', 'Ave'], ['owl', 'Coruja'], ['dog-side', 'Cão'], ['cat', 'Felino'], ['horse-variant', 'Cavalo'], ['snake', 'Serpente'], ['soccer-field', 'Campo'], ['football-helmet', 'Capacete'], ['medal', 'Medalha'], ['shield-crown', 'Escudo real'], ['paw', 'Pata'], ['bullseye', 'Alvo'], ['skull', 'Caveira']];
-const legacyCrestIconNames = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'bird', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown' };
+const shieldIcons = [['soccer', 'Bola'], ['trophy', 'Taça'], ['crown', 'Coroa'], ['lightning-bolt', 'Raio'], ['fire', 'Chama'], ['star', 'Estrela'], ['anchor', 'Âncora'], ['shield-star', 'Escudo'], ['whistle', 'Apito'], ['shoe-cleat', 'Chuteira'], ['flag-checkered', 'Bandeira'], ['feather', 'Pena'], ['bird', 'Ave'], ['owl', 'Coruja'], ['dog-side', 'Cão'], ['cat', 'Felino'], ['horse-variant', 'Cavalo'], ['snake', 'Serpente'], ['swords', 'Espadas'], ['dragon', 'Dragão'], ['gem', 'Diamante'], ['rocket', 'Foguete'], ['water', 'Ondas'], ['boxing', 'Luva de boxe'], ['soccer-field', 'Campo'], ['football-helmet', 'Capacete'], ['medal', 'Medalha'], ['shield-crown', 'Escudo real'], ['paw', 'Pata'], ['bullseye', 'Alvo'], ['skull', 'Caveira']];
+const legacyCrestIconNames = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'feather', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown' };
 const crestPalette = ['#071A35', '#132542', '#0A4782', '#0B65B3', '#1687D9', '#34B5E5', '#0A8058', '#168B58', '#45B649', '#A6F16A', '#E5B51B', '#F2C94C', '#F28C28', '#D93D3D', '#8E2430', '#743CC1', '#A657C5', '#E9F2F8', '#FFFFFF', '#68788B', '#323B48', '#111111'];
 const trimPalette = ['#F2C94C', '#FFFFFF', '#E9F2F8', '#FF6F61', '#49C6AE', '#111827', '#080B11', '#D9A441', '#BFC9D4', '#7D8EA3', '#08182D'];
 const shieldTabs = [['symbol', 'Emblema', 'shield-star'], ['shape', 'Formato', 'shape-outline'], ['pattern', 'Pintura', 'texture'], ['colors', 'Cores', 'palette-outline'], ['details', 'Acabamento', 'layers-triple'], ['type', 'Letras', 'format-text']];
@@ -89,6 +90,10 @@ export default function ConfigureProfileScreen() {
   const isEditMode = Boolean(editSection);
   const [step, setStep] = useState(0);
   const [fullName, setFullName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [birthPickerVisible, setBirthPickerVisible] = useState(false);
+  const [pixKey, setPixKey] = useState('');
+  const [pixKeyType, setPixKeyType] = useState('cpf');
   const [clubName, setClubName] = useState('');
   const [baseTeamId, setBaseTeamId] = useState('');
   const [espnClubCatalog, setEspnClubCatalog] = useState([]);
@@ -111,9 +116,10 @@ export default function ConfigureProfileScreen() {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [canLeave, setCanLeave] = useState(false);
+  const [nextRoute, setNextRoute] = useState('/home');
 
   usePreventRemove(!canLeave && !isEditMode, () => {});
-  useEffect(() => { if (canLeave) router.replace('/home'); }, [canLeave, router]);
+  useEffect(() => { if (canLeave) router.replace(nextRoute); }, [canLeave, nextRoute, router]);
 
   useEffect(() => onAuthStateChanged(auth, async (user) => {
     if (!user) {
@@ -121,9 +127,13 @@ export default function ConfigureProfileScreen() {
       return;
     }
     try {
-      const snapshot = await get(ref(database, `users/${user.uid}`));
+      const [snapshot, privateSnapshot] = await Promise.all([
+        get(ref(database, `users/${user.uid}`)),
+        get(ref(database, `privateUsers/${user.uid}`)).catch(() => null),
+      ]);
       const saved = snapshot.val() || {};
-      if (isPlayerSetupComplete(saved) && !isEditMode) {
+      const privateData = privateSnapshot?.val?.() || {};
+      if (isPlayerSetupComplete(saved) && isPersonalInfoComplete(privateData) && !isEditMode) {
         setCanLeave(true);
         return;
       }
@@ -140,8 +150,14 @@ export default function ConfigureProfileScreen() {
         setFormulaTeams(normalizedTeams.filter(([id, name]) => id && name));
       }
       const assignedFormulaTeam = formulaAssignmentSnapshot.exists() ? formulaAssignmentSnapshot.val() : saved.formulaDepreTeamId || '';
-      setFormulaTeamLocked(['em_andamento', 'concluida', 'active', 'complete'].includes(String(seasonStatusSnapshot?.val?.() || '').toLowerCase().replace(/[ -]/g, '_')));
+      const seasonState = String(seasonStatusSnapshot?.val?.() || '').toLowerCase().replace(/[ -]/g, '_');
+      const seasonHasStarted = ['em_andamento', 'active'].includes(seasonState);
+      const seasonIsComplete = ['concluida', 'complete'].includes(seasonState);
+      setFormulaTeamLocked(seasonIsComplete || (seasonHasStarted && Boolean(assignedFormulaTeam)));
       setFullName(saved.name || user.displayName || '');
+      setBirthDate(privateData.profile?.birthDate || '');
+      setPixKey(privateData.payment?.pixKey || '');
+      setPixKeyType(privateData.payment?.pixKeyType || 'cpf');
       setClubName(saved.customTeamName || '');
       setFormulaTeamId(assignedFormulaTeam || '');
       setExistingFormulaTeamId(assignedFormulaTeam || '');
@@ -267,6 +283,10 @@ export default function ConfigureProfileScreen() {
   async function nextStep() {
     setMessage('');
     if (step === 0 && fullName.trim().split(/\s+/).length < 2) return setMessage('Coloque nome e sobrenome para a turma te identificar.');
+    if (step === 0 && !birthDate) return setMessage('Selecione sua data de nascimento para continuar.');
+    if (step === 0 && !isValidIsoDate(birthDate)) return setMessage('Confira a data de nascimento.');
+    if (step === 0 && !pixKey.trim()) return setMessage('Informe sua chave Pix para continuar.');
+    if (step === 0 && !isValidPixKey(pixKey, pixKeyType)) return setMessage('Confira a chave Pix para o tipo selecionado.');
     if (step === 1 && clubName.trim().length < 2) return setMessage('Dê um nome para o seu time.');
     if (step === 1) {
       setStep(2);
@@ -298,6 +318,12 @@ export default function ConfigureProfileScreen() {
       if (step >= 5) draft.avatarConfig = avatarConfig;
       try {
         await update(ref(database, `users/${user.uid}`), draft);
+        if (step === 0) await update(ref(database), {
+          [`privateUsers/${user.uid}/profile/birthDate`]: birthDate || null,
+          [`privateUsers/${user.uid}/payment/pixKey`]: pixKey.trim() || null,
+          [`privateUsers/${user.uid}/payment/pixKeyType`]: pixKey.trim() ? pixKeyType : null,
+          [`privateUsers/${user.uid}/payment/updatedAt`]: getEpochTimestamp(),
+        });
       } catch {
         return setMessage('Não consegui guardar seu progresso agora. Verifique a conexão e tente continuar de novo.');
       }
@@ -308,6 +334,8 @@ export default function ConfigureProfileScreen() {
   async function confirmProfile() {
     const user = auth.currentUser;
     if (!user || !formulaTeamId || !baseTeam || !shieldTouched || !avatarTouched) return;
+    if (!birthDate || !isValidIsoDate(birthDate)) { setStep(0); setMessage('Complete sua data de nascimento antes de confirmar.'); return; }
+    if (!pixKey.trim() || !isValidPixKey(pixKey, pixKeyType)) { setStep(0); setMessage('Complete sua chave Pix e o tipo antes de confirmar.'); return; }
     const timestamp = getEpochTimestamp();
     setBusy(true);
     setMessage('');
@@ -323,7 +351,16 @@ export default function ConfigureProfileScreen() {
         setStep(3);
         return;
       }
-      await update(ref(database, `users/${user.uid}`), {
+      const [profileSnapshot, eligibleSnapshot] = await Promise.all([
+        get(ref(database, `users/${user.uid}`)),
+        get(ref(database, `seasons/2027/members/${user.uid}/eligible`)).catch(() => null),
+      ]);
+      const existingProfile = profileSnapshot.val() || {};
+      const existingApproval = String(existingProfile.approval?.status || existingProfile.approvalStatus || '').toLowerCase();
+      const approved = eligibleSnapshot?.val?.() === true
+        || ['approved', 'aprovado', 'aprovada'].includes(existingApproval)
+        || (!existingApproval && existingProfile.onboardingComplete === true);
+      const profileUpdates = {
         name: fullName.trim().replace(/\s+/g, ' '),
         customTeamName: clubName.trim().replace(/\s+/g, ' '),
         favoriteTeam: baseTeam ? { id: baseTeam.espnId, name: baseTeam.name, logo: baseTeam.logo || '', abbreviation: baseTeam.abbreviation || '', source: 'espn' } : existingFavoriteTeam,
@@ -334,8 +371,26 @@ export default function ConfigureProfileScreen() {
         onboardingComplete: true,
         profileCompletedAt: timestamp,
         updatedAt: timestamp,
-      });
+      };
+      if (!isEditMode && !existingApproval) {
+        profileUpdates['approval/status'] = 'pending';
+        profileUpdates['approval/requestedAt'] = timestamp;
+      }
+      if (approved) {
+        profileUpdates['approval/status'] = 'approved';
+        profileUpdates['approval/approvedAt'] = existingProfile.approval?.approvedAt || timestamp;
+      }
+      await Promise.all([
+        update(ref(database, `users/${user.uid}`), profileUpdates),
+        update(ref(database), {
+          [`privateUsers/${user.uid}/profile/birthDate`]: birthDate || null,
+          [`privateUsers/${user.uid}/payment/pixKey`]: pixKey.trim() || null,
+          [`privateUsers/${user.uid}/payment/pixKeyType`]: pixKey.trim() ? pixKeyType : null,
+          [`privateUsers/${user.uid}/payment/updatedAt`]: timestamp,
+        }),
+      ]);
       markProfileSetupComplete();
+      setNextRoute(isEditMode || approved ? '/home' : '/aprovacao');
       setCanLeave(true);
     } catch {
       setMessage('Não foi possível salvar seu perfil. Tente novamente.');
@@ -383,7 +438,20 @@ export default function ConfigureProfileScreen() {
             <Text accessibilityRole="header" style={styles.title}>{STEP_TITLES[step]}</Text>
             <Text style={styles.subtitle}>{isEditMode ? editSection === 'avatar' ? 'Personalize rosto, cabelo, expressão e seu uniforme de jogo.' : 'Ajuste o emblema do seu time e salve para atualizar seu perfil.' : STEP_COPY[step]}</Text>
 
-            {step === 0 && <TextInput value={fullName} onChangeText={(value) => { setFullName(value); setMessage(''); }} placeholder="Ex.: Elian Souza" placeholderTextColor="#8CA6C3" autoCapitalize="words" autoComplete="name" returnKeyType="next" onSubmitEditing={nextStep} style={styles.input} />}
+            {step === 0 && <View style={styles.personalFields}>
+              <Text style={styles.fieldLabel}>NOME COMPLETO</Text>
+              <TextInput value={fullName} onChangeText={(value) => { setFullName(value); setMessage(''); }} placeholder="Ex.: Elian Souza" placeholderTextColor="#8CA6C3" autoCapitalize="words" autoComplete="name" returnKeyType="next" style={styles.input} />
+              <Text style={styles.fieldLabel}>DATA DE NASCIMENTO</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Selecionar data de nascimento" onPress={() => setBirthPickerVisible(true)} style={styles.dateField}>
+                <MaterialDesignIcons name="calendar-month-outline" size={20} color="#A6F16A" />
+                <Text style={[styles.dateFieldText, !birthDate && styles.datePlaceholder]}>{birthDate ? formatBirthDate(birthDate) : 'DD / MM / AA'}</Text>
+                <Text style={styles.dateFieldHint}>OBRIGATÓRIO</Text>
+              </Pressable>
+              <Text style={styles.fieldLabel}>CHAVE PIX</Text>
+              <View style={styles.pixTypes}>{PIX_KEY_TYPES.map(([id, label]) => <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: pixKeyType === id }} onPress={() => { setPixKeyType(id); setMessage(''); }} style={[styles.pixType, pixKeyType === id && styles.pixTypeSelected]}><Text style={[styles.pixTypeText, pixKeyType === id && styles.pixTypeTextSelected]}>{label}</Text></Pressable>)}</View>
+              <TextInput value={pixKey} onChangeText={(value) => { setPixKey(value); setMessage(''); }} placeholder={pixKeyType === 'cpf' ? 'CPF da chave' : pixKeyType === 'email' ? 'voce@email.com' : pixKeyType === 'phone' ? 'DDD + telefone' : 'Chave aleatória'} placeholderTextColor="#8CA6C3" keyboardType={pixKeyType === 'email' ? 'email-address' : pixKeyType === 'phone' || pixKeyType === 'cpf' ? 'number-pad' : 'default'} autoCapitalize="none" autoCorrect={false} style={styles.input} />
+              <Text style={styles.privateHint}>Dados privados no seu cadastro. A chave poderá ajudar o administrador a registrar pagamentos.</Text>
+            </View>}
             {step === 1 && <TextInput value={clubName} onChangeText={(value) => { setClubName(value); setMessage(''); }} placeholder="Ex.: ADM FC" placeholderTextColor="#8CA6C3" autoCapitalize="words" returnKeyType="next" onSubmitEditing={nextStep} style={styles.input} />}
 
             {step === 2 && (espnCatalogLoading ? <View style={styles.teamCatalogLoading}><ActivityIndicator size="large" color="#A6F16A" /><Text style={styles.teamCatalogLoadingText}>Carregando clubes…</Text></View> : espnCatalogError ? <View style={styles.teamCatalogLoading}><MaterialDesignIcons name="cloud-alert-outline" size={32} color="#FFC46B" /><Text style={styles.teamCatalogErrorText}>Não consegui carregar os clubes agora.</Text><Pressable accessibilityRole="button" onPress={loadEspnCatalog} style={styles.teamCatalogRetry}><Text style={styles.teamCatalogRetryText}>TENTAR DE NOVO</Text></Pressable></View> : <View style={styles.clubPicker}>
@@ -518,6 +586,8 @@ export default function ConfigureProfileScreen() {
               </View>
               <View style={styles.reviewFields}>
                 <ReviewLine label="JOGADOR" value={fullName.trim() || '—'} />
+                <ReviewLine label="NASCIMENTO" value={birthDate ? formatBirthDate(birthDate) : 'Não informado'} />
+                <ReviewLine label="CHAVE PIX" value={pixKey ? `${PIX_KEY_TYPES.find(([id]) => id === pixKeyType)?.[1] || 'Pix'} cadastrada` : 'Não informada'} />
                 <ReviewLine label="TIME" value={clubName.trim() || '—'} />
                 <ReviewLine label="TIME DO CORAÇÃO" value={baseTeam?.name || '—'} />
                 <ReviewLine label="ESCUDERIA" value={formulaTeam?.[1] || '—'} />
@@ -541,8 +611,74 @@ export default function ConfigureProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <BirthdayPickerModal visible={birthPickerVisible} value={birthDate} onClose={() => setBirthPickerVisible(false)} onSelect={setBirthDate} />
     </View>
   );
+}
+
+function BirthdayPickerModal({ visible, value, onClose, onSelect }) {
+  const today = new Date();
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [showYearPicker, setShowYearPicker] = useState(false);
+  const [yearDraft, setYearDraft] = useState('');
+  const anchor = parseIsoDate(value) || today;
+  const month = new Date(anchor.getFullYear(), anchor.getMonth() + monthOffset, 1);
+
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const offset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+  const dayCount = new Date(year, monthIndex + 1, 0).getDate();
+  const days = [...Array(offset).fill(null), ...Array.from({ length: dayCount }, (_, index) => index + 1)];
+  while (days.length % 7) days.push(null);
+  const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(month);
+  const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const firstMonth = new Date(1900, 0, 1);
+  const closePicker = () => { setMonthOffset(0); setShowYearPicker(false); setYearDraft(''); onClose(); };
+
+  function applyYear() {
+    const selectedYear = Number(yearDraft);
+    if (!Number.isInteger(selectedYear) || selectedYear < 1900 || selectedYear > today.getFullYear()) return;
+    setMonthOffset((selectedYear - anchor.getFullYear()) * 12);
+    setShowYearPicker(false);
+  }
+
+  function chooseDay(day) {
+    if (!day) return;
+    const selected = new Date(year, monthIndex, day, 12);
+    if (selected > new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59)) return;
+    onSelect(toIsoDate(selected));
+    closePicker();
+  }
+
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={closePicker}>
+    <View style={styles.dateModalBackdrop}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Fechar calendário" onPress={closePicker} style={StyleSheet.absoluteFill} />
+      <View style={styles.dateModal}>
+        <View style={styles.dateModalHead}><View><Text style={styles.dateModalEyebrow}>SUA FICHA</Text><Text style={styles.dateModalTitle}>Data de nascimento</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={closePicker} style={styles.dateClose}><MaterialDesignIcons name="close" size={20} color="#D5E4F4" /></Pressable></View>
+        {showYearPicker ? <>
+          <View style={styles.yearPickerHeading}><Text style={styles.calendarMonth}>Digite o ano</Text><Pressable accessibilityRole="button" onPress={() => setShowYearPicker(false)} style={styles.yearPickerDone}><Text style={styles.yearPickerDoneText}>VOLTAR AO CALENDÁRIO</Text></Pressable></View>
+          <View style={styles.yearInputRow}>
+            <TextInput accessibilityLabel="Ano de nascimento" value={yearDraft} onChangeText={(text) => setYearDraft(text.replace(/\D/g, '').slice(0, 4))} placeholder={`1900 – ${today.getFullYear()}`} placeholderTextColor="#8199B3" keyboardType="number-pad" maxLength={4} returnKeyType="done" onSubmitEditing={applyYear} style={styles.yearInput} />
+            <Pressable accessibilityRole="button" disabled={yearDraft.length !== 4 || Number(yearDraft) < 1900 || Number(yearDraft) > today.getFullYear()} onPress={applyYear} style={[styles.applyYearButton, (yearDraft.length !== 4 || Number(yearDraft) < 1900 || Number(yearDraft) > today.getFullYear()) && styles.calendarArrowDisabled]}><Text style={styles.applyYearText}>IR</Text></Pressable>
+          </View>
+          <Text style={styles.yearInputHint}>Informe um ano entre 1900 e {today.getFullYear()}.</Text>
+        </> : <>
+          <View style={styles.calendarToolbar}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Mês anterior" disabled={month <= firstMonth} onPress={() => setMonthOffset((offsetValue) => offsetValue - 1)} style={[styles.calendarArrow, month <= firstMonth && styles.calendarArrowDisabled]}><MaterialDesignIcons name="chevron-left" size={23} color="#D5E4F4" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Selecionar ano" onPress={() => { setYearDraft(String(year)); setShowYearPicker(true); }} style={styles.calendarMonthButton}><Text style={styles.calendarMonth}>{monthLabel}</Text><MaterialDesignIcons name="menu-down" size={20} color="#B9F276" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Próximo mês" disabled={month >= currentMonth} onPress={() => setMonthOffset((offsetValue) => offsetValue + 1)} style={[styles.calendarArrow, month >= currentMonth && styles.calendarArrowDisabled]}><MaterialDesignIcons name="chevron-right" size={23} color="#D5E4F4" /></Pressable>
+          </View>
+          <View style={styles.calendarGrid}>{['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'].map((day) => <Text key={day} style={styles.calendarWeekday}>{day}</Text>)}</View>
+          <View style={styles.calendarGrid}>{days.map((day, index) => {
+            const selected = day && value === toIsoDate(new Date(year, monthIndex, day, 12));
+            const future = day && new Date(year, monthIndex, day) > new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            return <Pressable key={`${year}-${monthIndex}-${index}`} accessibilityRole={day && !future ? 'button' : undefined} accessibilityState={day && !future ? { selected } : undefined} disabled={!day || future} onPress={() => chooseDay(day)} style={[styles.calendarDay, selected && styles.calendarDaySelected, future && styles.calendarDayDisabled]}><Text style={[styles.calendarDayText, selected && styles.calendarDayTextSelected, future && styles.calendarDayTextDisabled]}>{day || ''}</Text></Pressable>;
+          })}</View>
+        </>}
+        <Text style={styles.calendarFoot}>Escolha uma data até hoje para completar seu cadastro.</Text>
+      </View>
+    </View>
+  </Modal>;
 }
 
 function FormulaCarousel({ teams, selected, existingTeamId, locked, onSelect }) {
@@ -829,6 +965,36 @@ function normalize(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
 }
 
+function parseIsoDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12);
+  return date.getFullYear() === Number(match[1]) && date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3]) ? date : null;
+}
+
+function toIsoDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isValidIsoDate(value) {
+  const date = parseIsoDate(value);
+  return Boolean(date && date >= new Date(1900, 0, 1) && date <= new Date());
+}
+
+function formatBirthDate(value) {
+  const date = parseIsoDate(value);
+  return date ? `${String(date.getDate()).padStart(2, '0')} / ${String(date.getMonth() + 1).padStart(2, '0')} / ${String(date.getFullYear()).slice(-2)}` : '';
+}
+
+function isValidPixKey(value, type) {
+  const key = value.trim();
+  if (!key) return true;
+  if (type === 'cpf') return key.replace(/\D/g, '').length === 11;
+  if (type === 'phone') return key.replace(/\D/g, '').length >= 10 && key.replace(/\D/g, '').length <= 13;
+  if (type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key);
+  return /^[A-Za-z0-9-]{20,36}$/.test(key);
+}
+
 function getEpochTimestamp() {
   return Date.now();
 }
@@ -851,7 +1017,47 @@ const styles = StyleSheet.create({
   stepEyebrow: { color: '#B4EF76', fontSize: 9, letterSpacing: 1.5, fontWeight: '900' },
   title: { color: '#FFFFFF', fontSize: 26, lineHeight: 32, fontWeight: '900', marginTop: 7 },
   subtitle: { color: '#C1D2E6', fontSize: 13, lineHeight: 19, marginTop: 8, marginBottom: 17 },
+  personalFields: { gap: 9 },
+  fieldLabel: { marginTop: 4, color: '#C4D7EB', fontSize: 9, letterSpacing: .8, fontWeight: '900' },
   input: { minHeight: 56, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: '#5680A8', borderBottomWidth: 4, borderBottomColor: '#0A2344', color: '#FFFFFF', backgroundColor: 'rgba(7,29,62,.88)', fontSize: 16, fontWeight: '700' },
+  dateField: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 13, borderWidth: 1, borderColor: '#5680A8', borderBottomWidth: 4, borderBottomColor: '#0A2344', backgroundColor: 'rgba(7,29,62,.88)' },
+  dateFieldText: { flex: 1, color: '#FFFFFF', fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  datePlaceholder: { color: '#829CB8', letterSpacing: 1.5 },
+  dateFieldHint: { color: '#9AB3CD', fontSize: 7, letterSpacing: .6, fontWeight: '900' },
+  pixTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pixType: { minHeight: 34, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: '#35577A', backgroundColor: '#0B2345' },
+  pixTypeSelected: { borderColor: '#A6F16A', backgroundColor: '#164B48' },
+  pixTypeText: { color: '#C5D5E6', fontSize: 9, fontWeight: '700' },
+  pixTypeTextSelected: { color: '#F4FFE7', fontWeight: '900' },
+  privateHint: { color: '#8EA8C3', fontSize: 9, lineHeight: 13, marginTop: -3 },
+  dateModalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: 'rgba(1,7,18,.76)' },
+  dateModal: { width: '100%', maxWidth: 420, padding: 17, borderRadius: 19, borderWidth: 1, borderColor: '#426388', backgroundColor: '#0B2140' },
+  dateModalHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  dateModalEyebrow: { color: '#A6F16A', fontSize: 8, letterSpacing: 1, fontWeight: '900' },
+  dateModalTitle: { marginTop: 3, color: '#F3F7FC', fontSize: 17, fontWeight: '900' },
+  dateClose: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#173657' },
+  calendarToolbar: { minHeight: 47, marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  calendarArrow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#173657' },
+  calendarArrowDisabled: { opacity: .35 },
+  calendarMonthButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, borderRadius: 9, backgroundColor: '#132F50' },
+  calendarMonth: { color: '#EAF2FC', fontSize: 13, fontWeight: '900', textTransform: 'capitalize' },
+  yearPickerHeading: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  yearPickerDone: { minHeight: 34, paddingHorizontal: 9, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#173657' },
+  yearPickerDoneText: { color: '#B9F276', fontSize: 8, letterSpacing: .3, fontWeight: '900' },
+  yearInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  yearInput: { flex: 1, minHeight: 54, paddingHorizontal: 15, borderRadius: 11, borderWidth: 1, borderColor: '#426388', color: '#FFFFFF', backgroundColor: '#102744', fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  applyYearButton: { minWidth: 62, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 11, borderWidth: 1, borderColor: '#D1FFA2', backgroundColor: '#A6F16A' },
+  applyYearText: { color: '#092447', fontSize: 11, letterSpacing: .5, fontWeight: '900' },
+  yearInputHint: { marginTop: 9, color: '#93AAC4', fontSize: 9 },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  calendarWeekday: { width: '14.2857%', paddingVertical: 8, color: '#93AAC4', textAlign: 'center', fontSize: 8, fontWeight: '900' },
+  calendarDay: { width: '14.2857%', height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  calendarDaySelected: { backgroundColor: '#A6F16A' },
+  calendarDayDisabled: { opacity: .3 },
+  calendarDayText: { color: '#D8E5F3', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  calendarDayTextSelected: { color: '#092447', fontWeight: '900' },
+  calendarDayTextDisabled: { color: '#8196AD' },
+  calendarFoot: { marginTop: 10, color: '#93AAC4', textAlign: 'center', fontSize: 9 },
   clubPicker: { gap: 9 },
   teamCatalogLoading: { minHeight: 265, alignItems: 'center', justifyContent: 'center', gap: 13, borderRadius: 18, borderWidth: 1, borderColor: '#284C72', backgroundColor: 'rgba(7,29,62,.72)' },
   teamCatalogLoadingText: { color: '#D8E7F7', fontSize: 13, fontWeight: '800' },

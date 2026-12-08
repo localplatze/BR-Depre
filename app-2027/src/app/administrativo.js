@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
@@ -25,10 +25,10 @@ const SEASON_STATUSES = [
 ];
 const TOURNAMENTS = [
   { id: 'supercopa', label: 'Supercopa' },
-  { id: 'serieB', label: 'Série B' },
-  { id: 'serieC', label: 'Série C' },
   { id: 'libertadores', label: 'Libertadores' },
   { id: 'recopa', label: 'Recopa' },
+];
+const AUTO_TOURNAMENTS = [
   { id: 'restaUm', label: 'Resta Um' },
   { id: 'cinturao', label: 'Cinturão do Mês' },
   { id: 'formulaDepre', label: 'Fórmula Deprê' },
@@ -169,6 +169,8 @@ export default function AdministrativeScreen() {
         const roster = userEntries.map(([uid, user = {}]) => ({
           uid,
           name: String(user.name || user.customTeamName || '').trim() || `Jogador ${uid.slice(0, 6)}`,
+          email: String(user.email || '').trim(),
+          approvalStatus: normalizeApprovalStatus(user.approval?.status || user.approvalStatus || (user.onboardingComplete === true ? 'approved' : 'pending')),
           teamName: String(user.customTeamName || user.favoriteTeam?.name || '').trim(),
           formulaDepreTeamId: user.formulaDepreTeamId || '',
           useCustomShield: user.useCustomShield === true,
@@ -181,15 +183,20 @@ export default function AdministrativeScreen() {
             get(ref(database, `seasons/${SEASON}/members/${uid}/tournaments`)),
             get(ref(database, `seasons/${SEASON}/members/${uid}/payment`)),
           ]);
+          const eligible = eligibleSnapshot.exists() ? eligibleSnapshot.val() === true : null;
+          const tournamentMemberships = tournamentsSnapshot.val() || {};
+          const manualMemberships = Object.fromEntries(TOURNAMENTS.map(({ id }) => [id, eligible === true && tournamentMemberships[id] === true]));
+          const automaticMemberships = Object.fromEntries(AUTO_TOURNAMENTS.map(({ id }) => [id, eligible === true]));
           return [uid, {
-            eligible: eligibleSnapshot.exists() ? eligibleSnapshot.val() === true : null,
-            tournaments: tournamentsSnapshot.val() || {},
+            eligible,
+            tournaments: { ...tournamentMemberships, ...manualMemberships, ...automaticMemberships, superliga: eligible === true, serieB: false, serieC: false },
             payment: paymentSnapshot.val() || {},
           }];
         }));
         if (!alive) return;
-        setPlayers(roster);
-        setMemberships(Object.fromEntries(savedMemberships));
+        const membershipMap = Object.fromEntries(savedMemberships);
+        setPlayers(roster.map((player) => membershipMap[player.uid]?.eligible === true ? { ...player, approvalStatus: 'approved' } : player));
+        setMemberships(membershipMap);
         setSeasonStatus(seasonStatusSnapshot?.val?.() ?? null);
         setRosterError('');
         setLoadingRoster(false);
@@ -206,31 +213,51 @@ export default function AdministrativeScreen() {
   const filteredPlayers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('pt-BR');
     return players.filter((player) => !query || `${player.name} ${player.teamName}`.toLocaleLowerCase('pt-BR').includes(query))
-      .sort((a, b) => Number(memberships[b.uid]?.eligible === true) - Number(memberships[a.uid]?.eligible === true) || a.name.localeCompare(b.name, 'pt-BR'));
+      .sort((a, b) => eligibilityOrder(memberships[a.uid]?.eligible) - eligibilityOrder(memberships[b.uid]?.eligible) || a.name.localeCompare(b.name, 'pt-BR'));
   }, [players, memberships, search]);
   const eligibleCount = useMemo(() => players.filter((player) => memberships[player.uid]?.eligible === true).length, [players, memberships]);
+  const pendingApprovals = useMemo(() => players.filter((player) => player.approvalStatus === 'pending'), [players]);
 
   async function saveMembership(uid, makeNext) {
     if (!adminUid || savingUid) return;
     const current = memberships[uid] || { eligible: null, tournaments: {}, payment: {} };
     const next = makeNext(current);
-    const nextTournaments = { ...current.tournaments, ...next.tournaments, superliga: next.eligible === true };
-    if (next.eligible !== true) TOURNAMENTS.forEach(({ id }) => { nextTournaments[id] = false; });
+    const isEligible = next.eligible === true;
+    const nextTournaments = {
+      ...current.tournaments,
+      ...next.tournaments,
+      superliga: isEligible,
+      ...Object.fromEntries(AUTO_TOURNAMENTS.map(({ id }) => [id, isEligible])),
+      serieB: false,
+      serieC: false,
+    };
+    if (!isEligible) TOURNAMENTS.forEach(({ id }) => { nextTournaments[id] = false; });
     const memberPath = `seasons/${SEASON}/members/${uid}`;
     const updates = {
-      [`${memberPath}/eligible`]: next.eligible === true,
-      [`${memberPath}/tournaments/superliga`]: next.eligible === true,
+      [`${memberPath}/eligible`]: isEligible,
+      [`${memberPath}/tournaments/superliga`]: isEligible,
+      [`tournaments/superliga/${SEASON}/regular/participants/${uid}`]: isEligible ? true : null,
       [`${memberPath}/updatedAt`]: currentClientTimestamp(),
       [`${memberPath}/updatedBy`]: adminUid,
     };
+    if (isEligible) {
+      updates[`users/${uid}/approval/status`] = 'approved';
+      updates[`users/${uid}/approval/approvedAt`] = currentClientTimestamp();
+      updates[`users/${uid}/approval/approvedBy`] = adminUid;
+    }
     TOURNAMENTS.forEach(({ id }) => {
       updates[`${memberPath}/tournaments/${id}`] = nextTournaments[id] === true;
     });
+    AUTO_TOURNAMENTS.forEach(({ id }) => {
+      updates[`${memberPath}/tournaments/${id}`] = isEligible;
+    });
+    updates[`${memberPath}/tournaments/serieB`] = false;
+    updates[`${memberPath}/tournaments/serieC`] = false;
     setSavingUid(uid);
     setSaveMessage('');
     try {
       await update(ref(database), updates);
-      setMemberships((previous) => ({ ...previous, [uid]: { ...current, eligible: next.eligible === true, tournaments: nextTournaments } }));
+      setMemberships((previous) => ({ ...previous, [uid]: { ...current, eligible: isEligible, tournaments: nextTournaments } }));
       setSaveMessage('Alteração salva na temporada 2027.');
     } catch {
       setSaveMessage('Não foi possível salvar. As regras do Realtime Database precisam autorizar esta gravação administrativa.');
@@ -303,6 +330,72 @@ export default function AdministrativeScreen() {
     }
   }
 
+  async function saveApproval(uid, status) {
+    if (!adminUid || savingUid) return;
+    const now = currentClientTimestamp();
+    setSavingUid(uid);
+    setSaveMessage('');
+    try {
+      await update(ref(database), {
+        [`users/${uid}/approval/status`]: status,
+        [`users/${uid}/approval/updatedAt`]: now,
+        [`users/${uid}/approval/updatedBy`]: adminUid,
+        [`users/${uid}/approval/approvedAt`]: status === 'approved' ? now : null,
+        [`users/${uid}/approval/approvedBy`]: status === 'approved' ? adminUid : null,
+      });
+      setPlayers((current) => current.map((player) => player.uid === uid ? { ...player, approvalStatus: status } : player));
+      setSaveMessage(status === 'approved' ? 'Acesso aprovado. A aptidão e o pagamento continuam sendo configurados separadamente.' : 'Solicitação recusada.');
+    } catch {
+      setSaveMessage('Não foi possível atualizar a aprovação. Confira as regras do Realtime Database.');
+    } finally {
+      setSavingUid(null);
+    }
+  }
+
+  function requestDeleteAccount(uid) {
+    const player = players.find((item) => item.uid === uid);
+    if (!player || savingUid) return;
+    Alert.alert(
+      'Excluir conta permanentemente?',
+      `A conta de ${player.name} será removida do banco, dos registros vinculados e do Firebase Authentication. Esta ação não pode ser desfeita.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Excluir conta', style: 'destructive', onPress: () => deleteAccount(uid) },
+      ],
+    );
+  }
+
+  async function deleteAccount(uid) {
+    if (!adminUid || savingUid) return;
+    setSavingUid(uid);
+    setSaveMessage('');
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error('Sessão administrativa expirada. Entre novamente.');
+      const response = await fetch(`${adminApiBaseUrl()}/api/admin-delete-user`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (payload.databaseCleaned) {
+        setPlayers((current) => current.filter((player) => player.uid !== uid));
+        setMemberships((current) => { const next = { ...current }; delete next[uid]; return next; });
+        if (expandedUid === uid) setExpandedUid(null);
+        setSaveMessage(payload.authAccountDeleted
+          ? 'Conta e dados vinculados excluídos.'
+          : 'Dados removidos do banco, mas a conta ainda precisa ser removida do Firebase Authentication.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `O servidor respondeu com erro ${response.status}; a conta não foi removida.`);
+      throw new Error(payload.error || 'O servidor não confirmou a exclusão da conta.');
+    } catch (error) {
+      setSaveMessage(error.message || 'Não foi possível excluir a conta.');
+    } finally {
+      setSavingUid(null);
+    }
+  }
+
   if (checking || !authorized) {
     return <SafeAreaView style={styles.safe}><View style={styles.loading}><ActivityIndicator color="#A6F16A" size="large" /></View></SafeAreaView>;
   }
@@ -326,7 +419,7 @@ export default function AdministrativeScreen() {
         </View>
       </View>
 
-      {activeTab === 'rounds' ? <View style={styles.roundsManagerWrap}><RoundsManager adminUid={adminUid} seasonStatus={seasonStatus} /></View> : <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      {activeTab === 'rounds' ? <View style={styles.roundsManagerWrap}><RoundsManager adminUid={adminUid} seasonStatus={seasonStatus} players={players} memberships={memberships} /></View> : <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {activeTab === 'overview' ? <AdminOverview
           seasonStatus={seasonStatus}
           onChangeSeasonStatus={requestSeasonStatusChange}
@@ -339,7 +432,7 @@ export default function AdministrativeScreen() {
         /> : activeTab === 'players' ? (
           <>
             <View style={styles.listHeading}>
-              <View><Text style={styles.sectionTitle}>Jogadores</Text><Text style={styles.sectionDetail}>{eligibleCount} aptos · {players.length} perfis</Text></View>
+              <View><Text style={styles.sectionTitle}>Jogadores</Text><Text style={styles.sectionDetail}>{pendingApprovals.length} aguardando aprovação · {eligibleCount} aptos</Text></View>
               <MaterialDesignIcons name="account-group-outline" size={23} color="#B9F276" />
             </View>
             <Text style={styles.eligibilityNote}>Aptidão define a inclusão na temporada 2027; aprovação e pagamento são controlados separadamente.</Text>
@@ -354,6 +447,14 @@ export default function AdministrativeScreen() {
               autoCorrect={false}
             />
             {!!saveMessage && <Text accessibilityLiveRegion="polite" style={[styles.feedback, saveMessage.startsWith('Não') && styles.feedbackError]}>{saveMessage}</Text>}
+            {pendingApprovals.length > 0 && <View style={styles.approvalQueue}>
+              <Text style={styles.approvalQueueTitle}>NOVAS CONTAS · AGUARDANDO</Text>
+              <Text style={styles.approvalQueueHelp}>Aprovação libera o acesso; aptidão nos torneios e pagamento são etapas separadas.</Text>
+              {pendingApprovals.map((player) => <View key={`approval-${player.uid}`} style={styles.approvalItem}>
+                <View style={styles.approvalCopy}><Text numberOfLines={1} style={styles.approvalName}>{player.name}</Text><Text numberOfLines={1} style={styles.approvalEmail}>{player.email || 'E-mail não disponível'}</Text></View>
+                {savingUid === player.uid ? <ActivityIndicator color="#B9F276" /> : <Pressable accessibilityRole="button" disabled={Boolean(savingUid)} onPress={() => saveApproval(player.uid, 'approved')} style={styles.approveButton}><MaterialDesignIcons name="check" size={15} color="#092447" /><Text style={styles.approveText}>Aprovar</Text></Pressable>}
+              </View>)}
+            </View>}
             {loadingRoster ? <View style={styles.rosterLoading}><ActivityIndicator color="#A6F16A" /><Text style={styles.rosterLoadingText}>Carregando jogadores…</Text></View>
               : rosterError ? <View style={styles.emptyState}><MaterialDesignIcons name="cloud-alert-outline" size={25} color="#FFB5A9" /><Text style={styles.emptyTitle}>Lista indisponível</Text><Text style={styles.emptyDetail}>{rosterError}</Text></View>
                 : filteredPlayers.length ? filteredPlayers.map((player) => <PlayerMembershipCard
@@ -365,16 +466,20 @@ export default function AdministrativeScreen() {
                   saving={savingUid === player.uid}
                   paymentStatus={memberships[player.uid]?.payment?.status || 'pending'}
                   onExpand={() => setExpandedUid((current) => current === player.uid ? null : player.uid)}
-                  onEligibilityChange={(eligible) => saveMembership(player.uid, (current) => ({ ...current, eligible }))}
+                  onEligibilityChange={(eligible) => {
+                    if (eligible) setExpandedUid(player.uid);
+                    saveMembership(player.uid, (current) => ({ ...current, eligible }));
+                  }}
                   onTournamentChange={(id, selected) => saveMembership(player.uid, (current) => ({
                     ...current,
                     tournaments: { ...current.tournaments, [id]: selected },
                   }))}
                   onPaymentChange={(status) => requestPaymentChange(player.uid, status)}
+                  onDelete={() => requestDeleteAccount(player.uid)}
                 />)
                   : <View style={styles.emptyState}><MaterialDesignIcons name="account-search-outline" size={25} color="#AFC5DD" /><Text style={styles.emptyTitle}>Nenhum jogador encontrado</Text><Text style={styles.emptyDetail}>Ajuste o nome da busca e tente novamente.</Text></View>}
           </>
-        ) : activeTab === 'superliga' ? <SuperligaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'supercopa' ? <SupercopaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'recopa' ? <RecopaManager players={players} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'restaUm' ? <RestaUmManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'libertadores' ? <LibertadoresManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'cinturao' ? <CinturaoManager players={players} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'formulaDepre' ? <FormulaDepreManager players={players} memberships={memberships} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'awards' ? <AwardsManager players={players} memberships={memberships} adminUid={adminUid} /> : activeTab === 'content' ? <ContentManager players={players} memberships={memberships} adminUid={adminUid} /> : <AdminModulePanel module={ADMIN_MODULES[activeTab]} seasonStatus={seasonStatus} />}
+        ) : activeTab === 'superliga' ? <SuperligaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'supercopa' ? <SupercopaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'recopa' ? <RecopaManager players={players} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'restaUm' ? <RestaUmManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'libertadores' ? <LibertadoresManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'cinturao' ? <CinturaoManager players={players} memberships={memberships} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'formulaDepre' ? <FormulaDepreManager players={players} memberships={memberships} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'awards' ? <AwardsManager players={players} memberships={memberships} adminUid={adminUid} /> : activeTab === 'content' ? <ContentManager players={players} memberships={memberships} adminUid={adminUid} /> : <AdminModulePanel module={ADMIN_MODULES[activeTab]} seasonStatus={seasonStatus} />}
       </ScrollView>
       }
     </SafeAreaView>
@@ -387,10 +492,10 @@ function AdminTab({ label, selected, onPress }) {
   </Pressable>;
 }
 
-function PlayerMembershipCard({ player, membership, expanded, disabled, saving, paymentStatus, onExpand, onEligibilityChange, onTournamentChange, onPaymentChange }) {
+function PlayerMembershipCard({ player, membership, expanded, disabled, saving, paymentStatus, onExpand, onEligibilityChange, onTournamentChange, onPaymentChange, onDelete }) {
   const eligible = membership?.eligible === true;
   const eligibilityDefined = typeof membership?.eligible === 'boolean';
-  const selectedCount = TOURNAMENTS.filter(({ id }) => membership?.tournaments?.[id] === true).length + (eligible ? 1 : 0);
+  const selectedCount = TOURNAMENTS.filter(({ id }) => membership?.tournaments?.[id] === true).length + (eligible ? AUTO_TOURNAMENTS.length + 1 : 0);
   return <View style={styles.playerCard}>
     <Pressable accessibilityRole="button" accessibilityLabel={`${expanded ? 'Recolher' : 'Expandir'} configurações de ${player.name}`} onPress={onExpand} style={styles.playerTop}>
       <View style={styles.playerCrest}>
@@ -424,9 +529,10 @@ function PlayerMembershipCard({ player, membership, expanded, disabled, saving, 
       </View>
     </View>
     {expanded && <View style={styles.tournaments}>
-      <View style={styles.tournamentHeading}><Text style={styles.tournamentTitle}>Participação nos torneios</Text><Text style={styles.tournamentHelp}>{eligible ? 'Selecione as disputas deste jogador.' : 'Marque o jogador apto para habilitar as disputas.'}</Text></View>
+      <View style={styles.tournamentHeading}><Text style={styles.tournamentTitle}>Participação nos torneios</Text><Text style={styles.tournamentHelp}>{eligible ? 'Resta Um, Cinturão e Fórmula Deprê são automáticos. Marque Supercopa, Libertadores e Recopa.' : 'Marque o jogador apto para habilitar as disputas.'}</Text></View>
       <View style={styles.tournamentGrid}>
         <View style={[styles.tournamentOption, styles.tournamentOptionAuto]}><Text style={styles.tournamentOptionText}>Superliga</Text><Text style={styles.automaticLabel}>{eligible ? 'AUTOMÁTICA' : '—'}</Text></View>
+        {AUTO_TOURNAMENTS.map(({ id, label }) => <View key={id} style={[styles.tournamentOption, styles.tournamentOptionAuto]}><Text style={styles.tournamentOptionText}>{label}</Text><Text style={styles.automaticLabel}>{eligible ? 'AUTOMÁTICA' : '—'}</Text></View>)}
         {TOURNAMENTS.map(({ id, label }) => <BinarySwitch
           key={id}
           label={`${label}: ${player.name}`}
@@ -436,6 +542,10 @@ function PlayerMembershipCard({ player, membership, expanded, disabled, saving, 
           onPress={() => onTournamentChange(id, membership?.tournaments?.[id] !== true)}
         />)}
       </View>
+      <Pressable accessibilityRole="button" disabled={disabled} onPress={onDelete} style={[styles.deleteAccountButton, disabled && styles.controlDisabled]}>
+        <MaterialDesignIcons name="account-remove-outline" size={17} color="#FFAAA0" />
+        <Text style={styles.deleteAccountText}>Excluir conta e dados vinculados</Text>
+      </Pressable>
     </View>}
   </View>;
 }
@@ -546,8 +656,29 @@ function normalizeSeasonStatus(status) {
   return SEASON_STATUSES.some((item) => item.id === aliased) ? aliased : null;
 }
 
+function normalizeApprovalStatus(status) {
+  const value = String(status || '').trim().toLowerCase();
+  if (['approved', 'aprovada', 'aprovado', 'active'].includes(value)) return 'approved';
+  if (['rejected', 'recusada', 'recusado', 'denied'].includes(value)) return 'rejected';
+  if (['suspended', 'suspensa', 'suspenso'].includes(value)) return 'suspended';
+  return 'pending';
+}
+
+function eligibilityOrder(value) {
+  if (value === true) return 0;
+  if (value === false) return 2;
+  return 1;
+}
+
 function currentClientTimestamp() {
   return Date.now();
+}
+
+function adminApiBaseUrl() {
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app')) return window.location.origin;
+  return 'https://brdadepre.vercel.app';
 }
 
 const styles = StyleSheet.create({
@@ -580,6 +711,15 @@ const styles = StyleSheet.create({
   searchInput: { minHeight: 48, paddingHorizontal: 13, color: '#F1F6FC', fontSize: 13, borderRadius: 11, borderWidth: 1, borderColor: '#315578', backgroundColor: '#0C2547' },
   feedback: { marginTop: 9, color: '#C8F0A6', fontSize: 11, lineHeight: 16 },
   feedbackError: { color: '#FFC1B6' },
+  approvalQueue: { marginTop: 13, padding: 13, borderRadius: 13, borderWidth: 1, borderColor: '#6F5B32', backgroundColor: '#2C2A27' },
+  approvalQueueTitle: { color: '#FFD987', fontSize: 10, fontWeight: '900', letterSpacing: .7 },
+  approvalQueueHelp: { color: '#D2C6A7', fontSize: 9, lineHeight: 14, marginTop: 4, marginBottom: 5 },
+  approvalItem: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9, borderTopWidth: 1, borderTopColor: 'rgba(255,217,135,.14)' },
+  approvalCopy: { flex: 1, minWidth: 0 },
+  approvalName: { color: '#F5F2E8', fontSize: 11, fontWeight: '900' },
+  approvalEmail: { color: '#BEB59E', fontSize: 9, marginTop: 3 },
+  approveButton: { minHeight: 34, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 8, backgroundColor: '#B9F276' },
+  approveText: { color: '#092447', fontSize: 9, fontWeight: '900' },
   rosterLoading: { minHeight: 130, alignItems: 'center', justifyContent: 'center', gap: 9 },
   rosterLoadingText: { color: '#AFC5DD', fontSize: 12 },
   emptyState: { minHeight: 150, marginTop: 14, padding: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#294563', backgroundColor: '#0A2241' },
@@ -619,6 +759,8 @@ const styles = StyleSheet.create({
   tournamentTitle: { color: '#E5EEF8', fontSize: 11, fontWeight: '900' },
   tournamentHelp: { color: '#91A9C7', fontSize: 10, lineHeight: 15, marginTop: 3 },
   tournamentGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  deleteAccountButton: { minHeight: 42, marginTop: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 9, borderWidth: 1, borderColor: '#70454A', backgroundColor: '#322733' },
+  deleteAccountText: { color: '#FFB5AC', fontSize: 9, fontWeight: '900' },
   tournamentOption: { width: '48%', minHeight: 48, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7, borderRadius: 9, borderWidth: 1, borderColor: '#335370', backgroundColor: '#102C4C' },
   tournamentOptionAuto: { borderColor: '#55754D', backgroundColor: '#15372F' },
   tournamentOptionText: { flex: 1, color: '#D2DFED', fontSize: 9, lineHeight: 13, fontWeight: '800' },

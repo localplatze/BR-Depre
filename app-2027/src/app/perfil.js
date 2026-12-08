@@ -17,7 +17,7 @@ export default function PlayerProfileScreen() {
   const [uid, setUid] = useState(null);
   const [profile, setProfile] = useState({});
   const [formulaTeams, setFormulaTeams] = useState({});
-  const [favoriteTeamImage, setFavoriteTeamImage] = useState(null);
+  const [favoriteTeamImage, setFavoriteTeamImage] = useState({ teamId: '', image: null });
   const [loading, setLoading] = useState(true);
   const loadedFields = useRef(new Set());
 
@@ -45,14 +45,14 @@ export default function PlayerProfileScreen() {
   }, [formulaTeams, profile.formulaDepreTeamId]);
   const favoriteTeamId = typeof profile.teamId === 'string' ? profile.teamId : typeof profile.team === 'string' ? profile.team : profile.teamId?.id || profile.team?.id || '';
   useEffect(() => {
-    if (!favoriteTeamId) { setFavoriteTeamImage(null); return undefined; }
-    return onValue(ref(database, `teams/${favoriteTeamId}/image`), (snapshot) => setFavoriteTeamImage(snapshot.val() || null), () => setFavoriteTeamImage(null));
+    if (!favoriteTeamId) return undefined;
+    return onValue(ref(database, `teams/${favoriteTeamId}/image`), (snapshot) => setFavoriteTeamImage({ teamId: favoriteTeamId, image: snapshot.val() || null }), () => setFavoriteTeamImage({ teamId: favoriteTeamId, image: null }));
   }, [favoriteTeamId]);
   const name = profile.name || auth.currentUser?.displayName || 'Jogador';
   const clubName = profile.customTeamName || 'Time sem nome';
   const favoriteTeam = typeof profile.favoriteTeam === 'object' ? profile.favoriteTeam?.name : profile.favoriteTeam;
   const favoriteClub = favoriteTeam || (typeof profile.team === 'object' ? profile.team?.name : profile.team) || 'Ainda não escolhido';
-  const favoriteClubImage = (typeof profile.favoriteTeam === 'object' && profile.favoriteTeam?.logo) || (typeof profile.team === 'object' && (profile.team?.image || profile.team?.logo)) || favoriteTeamImage;
+  const favoriteClubImage = (typeof profile.favoriteTeam === 'object' && profile.favoriteTeam?.logo) || (typeof profile.team === 'object' && (profile.team?.image || profile.team?.logo)) || (favoriteTeamImage.teamId === favoriteTeamId ? favoriteTeamImage.image : null);
   const avatarConfig = profile.avatarConfig ? normalizeAvatarConfig(profile.avatarConfig) : null;
   const initials = makeTeamInitials(clubName);
 

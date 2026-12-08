@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { database, onValue, ref, update } from '../../services/firebaseDatabase';
+import { calculateUserRoundScore } from '../../utils/restaUm';
 
 const SEASON = '2027';
 const PATH = `tournaments/superliga/${SEASON}`;
@@ -73,6 +74,8 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
   const superligaRounds = rounds;
   const canAdvance = normalizeStatus(seasonStatus) === 'em_andamento';
   const finalSecondaryIds = useMemo(() => secondaryIds.filter((uid) => eligibleIds.has(uid) && !top8Ids.includes(uid)), [secondaryIds, eligibleIds, top8Ids]);
+  const liveRegularRound = useMemo(() => findActiveRegularRound(rounds, roundStages), [rounds, roundStages]);
+  const regularRanking = useMemo(() => buildRegularRanking(eligiblePlayers, league.regular?.standings || league.regular?.table, liveRegularRound), [eligiblePlayers, league, liveRegularRound]);
 
   function toggleParticipant(which, uid) {
     const setter = which === 'top8' ? setTop8Ids : setSecondaryIds;
@@ -205,7 +208,7 @@ export default function SuperligaManager({ players = [], memberships = {}, loadi
 
     {phase === 'top8' && <><Section title="Liga do Top 8 · pontos corridos" detail="Os oito classificados disputam uma tabela por pontos até o fim da temporada. O bônus de largada soma-se à pontuação das rodadas finais.">
       <View style={styles.bonusGrid}>{bonuses.map((value, index) => <Field key={index} label={`${index + 1}º LUGAR`} value={value} onChangeText={(next) => setBonuses((current) => current.map((item, itemIndex) => index === itemIndex ? next.replace(/[^0-9]/g, '') : item))} suffix="pts" compact />)}</View>
-      <ParticipantPicker title={`Classificados · ${top8Ids.length}/8`} players={eligiblePlayers} selected={top8Ids} onToggle={(uid) => toggleParticipant('top8', uid)} limit={8} ranked />
+      <ParticipantPicker title={`Classificação geral atual · selecione ${top8Ids.length}/8`} detail={liveRegularRound ? `Parciais da rodada ${liveRegularRound.roundNumber || liveRegularRound.seqNumber || ''} incluídas na tabela.` : 'Tabela baseada na pontuação publicada da fase geral.'} players={eligiblePlayers} standings={regularRanking} selected={top8Ids} onToggle={(uid) => toggleParticipant('top8', uid)} limit={8} ranked />
       <Text style={styles.hint}>A ordem da seleção define as posições de 1º a 8º para aplicar os bônus. Selecione na ordem da classificação após o corte.</Text>
     </Section>
     <Section title="Pódio da Superliga" detail="Registre campeão, vice e terceiro lugar ao encerrar o Top 8.">
@@ -242,12 +245,61 @@ function Section({ title, detail, children }) { return <View style={styles.secti
 function Field({ label, value, onChangeText, suffix, placeholder, compact = false }) { return <View style={[styles.field, compact && styles.fieldCompact]}><Text style={styles.fieldLabel}>{label}</Text><View style={styles.inputLine}><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#8199B3" keyboardType="number-pad" style={styles.input} /><Text style={styles.suffix}>{suffix}</Text></View></View>; }
 function RuleLine({ label, value }) { return <View style={styles.ruleLine}><Text style={styles.copyMuted}>{label}</Text><Text style={styles.ruleValue}>{value}</Text></View>; }
 function PlayerLine({ player, label, selected }) { return <View style={styles.playerLine}>{player.shieldUrl ? <Image source={{ uri: player.shieldUrl }} style={styles.crest} resizeMode="contain" /> : <MaterialDesignIcons name="account-circle-outline" size={27} color="#AFC5DD" />}<View style={styles.flex}><Text style={styles.playerName}>{player.name}</Text><Text style={styles.copyMuted}>{player.teamName || label}</Text></View><Text style={styles.eligibleBadge}>{selected ? 'APTO' : label}</Text></View>; }
-function ParticipantPicker({ title, players, selected, onToggle, limit, ranked = false }) { return <View style={styles.participantPicker}><Text style={styles.subheading}>{title}</Text>{players.length ? players.map((player) => { const checked = selected.includes(player.uid); const blocked = !checked && limit && selected.length >= limit; const rank = selected.indexOf(player.uid); return <Pressable key={player.uid} disabled={blocked} onPress={() => onToggle(player.uid)} style={[styles.playerLine, blocked && styles.disabled]}>{player.shieldUrl ? <Image source={{ uri: player.shieldUrl }} style={styles.crest} resizeMode="contain" /> : <MaterialDesignIcons name="account-circle-outline" size={27} color="#AFC5DD" />}<View style={styles.flex}><Text style={styles.playerName}>{player.name}</Text><Text style={styles.copyMuted}>{player.teamName || 'Jogador apto'}</Text></View>{ranked && rank >= 0 && <Text style={styles.rankBadge}>{rank + 1}º · +{[6, 4, 2, 1][rank] ?? 0}</Text>}<MaterialDesignIcons name={checked ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'} size={20} color={checked ? '#B9F276' : '#91A9C7'} /></Pressable>; }) : <Text style={styles.copyMuted}>Nenhum jogador disponível para esta etapa.</Text>}</View>; }
+function ParticipantPicker({ title, detail, players, standings, selected, onToggle, limit, ranked = false }) {
+  const playerById = new Map(players.map((player) => [player.uid, player]));
+  const rankingById = new Map((standings || []).map((entry) => [entry.uid, entry]));
+  const orderedPlayers = standings?.length ? standings.map((entry) => playerById.get(entry.uid)).filter(Boolean) : players;
+  return <View style={styles.participantPicker}>
+    <Text style={styles.subheading}>{title}</Text>
+    {detail && <Text style={styles.pickerDetail}>{detail}</Text>}
+    {standings?.length > 0 && <View style={styles.rankingHeader}><Text style={styles.rankingPos}>POS</Text><View style={styles.rankingCrestPlaceholder} /><Text style={styles.rankingPlayer}>JOGADOR</Text><Text style={styles.rankingPts}>PTS</Text><Text style={styles.rankingRound}>ROD.</Text><Text style={styles.rankingCheck} /></View>}
+    {orderedPlayers.length ? orderedPlayers.map((player) => {
+      const checked = selected.includes(player.uid);
+      const blocked = !checked && limit && selected.length >= limit;
+      const selectionRank = selected.indexOf(player.uid);
+      const standing = rankingById.get(player.uid);
+      return <Pressable key={player.uid} accessibilityRole="button" accessibilityState={{ selected: checked, disabled: Boolean(blocked) }} accessibilityLabel={`${standing ? `${standing.position}º lugar, ${standing.points} pontos. ` : ''}${player.name}${checked ? ', classificado para o Top 8' : ''}`} disabled={blocked} onPress={() => onToggle(player.uid)} style={[styles.playerLine, blocked && styles.disabled]}>
+        {standings?.length > 0 && <Text style={styles.rankingPos}>{standing?.position ?? '—'}</Text>}
+        {player.shieldUrl ? <Image source={{ uri: player.shieldUrl }} style={styles.crest} resizeMode="contain" /> : <MaterialDesignIcons name="account-circle-outline" size={27} color="#AFC5DD" />}
+        <View style={styles.flex}><Text numberOfLines={1} style={styles.playerName}>{player.name}</Text><Text numberOfLines={1} style={styles.copyMuted}>{standing ? `${player.teamName || 'Jogador apto'} · ${standing.points} pts no total` : player.teamName || 'Jogador apto'}</Text></View>
+        {standings?.length > 0 && <><Text style={styles.rankingPts}>{standing?.points ?? 0}</Text><Text style={styles.rankingRound}>{standing ? `${standing.roundPoints > 0 ? '+' : ''}${standing.roundPoints}` : '0'}</Text></>}
+        {ranked && selectionRank >= 0 && <Text style={styles.rankBadge}>+{[6, 4, 2, 1][selectionRank] ?? 0}</Text>}
+        <MaterialDesignIcons name={checked ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'} size={20} color={checked ? '#B9F276' : '#91A9C7'} />
+      </Pressable>;
+    }) : <Text style={styles.copyMuted}>Nenhum jogador disponível para esta etapa.</Text>}
+  </View>;
+}
 function StatusControls({ value, onChange, canAdvance }) { const statusValue = normalizePhaseStatus(value); return <View style={styles.statusBlock}><Text style={styles.fieldLabel}>STATUS DA ETAPA</Text><View style={styles.choiceRow}>{PHASE_STATUS.map((status) => { const gated = status.id !== 'pending' && !canAdvance; return <Choice key={status.id} label={status.label} selected={statusValue === status.id} disabled={gated} onPress={() => onChange(status.id)} />; })}</View></View>; }
 function Choice({ label, selected, onPress, disabled = false, compact = false }) { return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress} style={[styles.choice, selected && styles.choiceSelected, disabled && styles.disabled, compact && styles.choiceCompact]}><Text numberOfLines={1} style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text></Pressable>; }
 function asIds(value) { if (Array.isArray(value)) return value.map((entry) => typeof entry === 'string' ? entry : entry?.uid || entry?.playerId).filter(Boolean); return Object.entries(value || {}).filter(([, included]) => included !== false && included !== null).map(([uid]) => uid); }
 function roundMatchCount(round) { return Array.isArray(round.matches) ? round.matches.length : Object.keys(round.matches || {}).length; }
 function playerName(uid, players) { return players.find((player) => player.uid === uid)?.name || 'Não definido'; }
+function findActiveRegularRound(rounds, roundStages) {
+  return rounds.find((round) => Number(round.status) === 1 && normalizeStages(roundStages[round.id] ?? round.superligaStages ?? round.superligaStage).includes('regular')) || null;
+}
+
+function buildRegularRanking(players, rawStandings, activeRound) {
+  const entries = Array.isArray(rawStandings)
+    ? rawStandings.map((entry, index) => [entry?.playerId || entry?.uid || entry?.userId || String(index), entry])
+    : Object.entries(rawStandings || {});
+  const savedByUid = new Map(entries.map(([uid, entry]) => [entry?.playerId || entry?.uid || entry?.userId || uid, entry]));
+  return players.map((player) => {
+    const saved = savedByUid.get(player.uid) || {};
+    const basePoints = Number(saved.earnedPoints ?? saved.pointsEarned ?? saved.points ?? saved.totalPoints ?? saved.pts ?? 0) || 0;
+    const includesBonus = saved.bonusIncluded === true || saved.pointsIncludeBonus === true;
+    const bonus = Number(saved.startingBonus ?? saved.bonus ?? 0) || 0;
+    const livePoints = activeRound ? calculateUserRoundScore(activeRound, player.uid, { includeLive: true }) : 0;
+    const roundPoints = activeRound ? livePoints : Number(saved.lastRoundPoints ?? saved.roundPoints ?? 0) || 0;
+    return {
+      uid: player.uid,
+      player,
+      points: (includesBonus ? basePoints : basePoints + bonus) + livePoints,
+      roundPoints,
+      previousPosition: Number(saved.previousPosition) || 999,
+    };
+  }).sort((a, b) => b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition)
+    .map((entry, index) => ({ ...entry, position: index + 1 }));
+}
 function normalizePhaseStatus(status) { if (status === 1 || status === true) return 'active'; if (status === 2) return 'complete'; return String(status || 'pending').toLowerCase(); }
 function normalizeStatus(status) { const value = String(status || '').trim().toLowerCase().replace(/[ -]/g, '_'); return ({ active: 'em_andamento', open: 'em_andamento', draft: 'a_iniciar', finished: 'concluida', complete: 'concluida' })[value] || value; }
 function readableStatus(status) { return ({ a_iniciar: 'A Iniciar', em_andamento: 'Em Andamento', concluida: 'Concluída' })[normalizeStatus(status)] || 'sem status definido'; }
@@ -268,6 +320,7 @@ const styles = StyleSheet.create({
   phaseTabs: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 11, backgroundColor: '#091F3B' }, phaseTab: { flex: 1, minHeight: 48, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderRadius: 8, gap: 3 }, phaseTabSelected: { backgroundColor: '#B9F276' }, phaseTabText: { color: '#AFC5DD', fontSize: 8, fontWeight: '900', textAlign: 'center' }, phaseTabTextSelected: { color: '#0A2345' }, phaseTabStatus: { color: '#829AB3', fontSize: 6, fontWeight: '800', textAlign: 'center' }, phaseTabStatusSelected: { color: '#34532B' }, phaseNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 11, borderRadius: 10, borderWidth: 1, borderColor: '#405E46', backgroundColor: '#102C32' }, phaseNoticeText: { flex: 1, color: '#CEE6B8', fontSize: 9, lineHeight: 14 },
   section: { padding: 13, borderRadius: 14, borderWidth: 1, borderColor: '#29496B', backgroundColor: '#0C2547' }, sectionTitle: { color: '#F0F5FA', fontSize: 13, fontWeight: '900' }, sectionDetail: { color: '#91A9C7', fontSize: 9, lineHeight: 14, marginTop: 4 }, sectionContent: { gap: 8, marginTop: 12 },
   playerLine: { minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 5, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)' }, crest: { width: 28, height: 30 }, playerName: { color: '#EAF1F9', fontSize: 10, fontWeight: '800' }, copyMuted: { color: '#9FB5CB', fontSize: 9, lineHeight: 14 }, eligibleBadge: { color: '#B9F276', fontSize: 7, letterSpacing: .5, fontWeight: '900' }, rankBadge: { color: '#B9F276', fontSize: 8, fontWeight: '900' }, hint: { color: '#91A9C7', fontSize: 9, lineHeight: 14, marginTop: 4 },
+  pickerDetail: { color: '#8EA7C0', fontSize: 8, lineHeight: 12, marginTop: -2 }, rankingHeader: { minHeight: 25, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(153,182,211,.2)' }, rankingPos: { width: 24, color: '#B9F276', textAlign: 'center', fontSize: 8, fontWeight: '900', fontVariant: ['tabular-nums'] }, rankingCrestPlaceholder: { width: 28 }, rankingPlayer: { flex: 1, color: '#819AB3', fontSize: 7, fontWeight: '900', letterSpacing: .4 }, rankingPts: { width: 33, color: '#DCE8F3', textAlign: 'right', fontSize: 9, fontWeight: '900', fontVariant: ['tabular-nums'] }, rankingRound: { width: 34, color: '#AFC3D7', textAlign: 'right', fontSize: 8, fontWeight: '800', fontVariant: ['tabular-nums'] }, rankingCheck: { width: 20 },
   field: { flex: 1, minWidth: 110 }, fieldCompact: { minWidth: 70 }, fieldLabel: { color: '#9FB5CB', fontSize: 8, letterSpacing: .5, fontWeight: '900', marginBottom: 5 }, inputLine: { minHeight: 41, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: '#3A5874', backgroundColor: '#0A1F3A' }, input: { flex: 1, minWidth: 30, color: '#F2F6FA', fontSize: 11, paddingVertical: 8 }, suffix: { color: '#9FB5CB', fontSize: 9 },
   ruleSummary: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 9, backgroundColor: '#102844' }, ruleLine: { minHeight: 32, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(153,182,211,.1)' }, ruleValue: { color: '#DFEAF4', fontSize: 9, fontWeight: '800', textAlign: 'right', flexShrink: 1 }, subheading: { color: '#C4D3E2', fontSize: 9, letterSpacing: .4, fontWeight: '900', marginTop: 5 },
   roundStageRow: { paddingVertical: 7, borderTopWidth: 1, borderTopColor: 'rgba(153,182,211,.12)', gap: 7 }, stageSelector: { minHeight: 39, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 8, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#102844' }, stageSelectorText: { flex: 1, color: '#D7EFC2', fontSize: 9, fontWeight: '800' }, modalBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,.68)' }, stageModal: { gap: 8, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#0C2547' }, stageOption: { minHeight: 50, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 9, borderWidth: 1, borderColor: '#29496B', backgroundColor: '#102844' },

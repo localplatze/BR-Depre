@@ -5,9 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
-import { database, get, onValue, ref } from '../services/firebaseDatabase';
-import { isPlayerSetupComplete } from '../services/onboardingSession';
+import { database, equalTo, get, onValue, orderByChild, query, ref } from '../services/firebaseDatabase';
+import { isPersonalInfoComplete, isPlayerSetupComplete } from '../services/onboardingSession';
 import { PlayerAvatar, PlayerCrest, makeTeamInitials } from '../components/IdentityArt';
+import { calculateUserRoundScore } from '../utils/restaUm';
+import { calculateCinturaoMonthlyRanking, formatManausMonth, recentManausMonths } from '../utils/cinturao';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 const AVATAR_PLACEHOLDER = require('../../assets/brand/avatar-placeholder.png');
@@ -31,7 +33,6 @@ const tournaments = [
   { name: 'Resta Um', detail: 'Sobreviva à rodada', mark: 'chess', tone: 'green' },
   { name: 'Cinturão', detail: 'Disputa mensal', mark: 'belt', tone: 'gold' },
   { name: 'Fórmula Deprê', detail: 'Sua equipe na pista', mark: 'flag', tone: 'blue' },
-  { name: 'Séries B e C', detail: 'Fases e classificação', mark: 'bracket', tone: 'green' },
 ];
 
 export default function HomeScreen() {
@@ -43,6 +44,7 @@ export default function HomeScreen() {
   const [homeRound, setHomeRound] = useState(null);
   const [homeSummary, setHomeSummary] = useState(null);
   const [competitionSummary, setCompetitionSummary] = useState(null);
+  const [beltPodiums, setBeltPodiums] = useState(null);
   const [roundSyncError, setRoundSyncError] = useState(false);
   const player = auth.currentUser;
   const playerName = playerProfile?.name || player?.displayName || player?.email?.split('@')[0] || 'Seu perfil';
@@ -61,6 +63,23 @@ export default function HomeScreen() {
     let alive = true;
     let stopSummary = () => {};
     let stopSeasonStatus = () => {};
+    let stopSuperliga = () => {};
+    let stopSupercopa = () => {};
+    let stopLiveRound = () => {};
+    let stopSeasonMembers = () => {};
+    let stopBeltPodiums = () => {};
+    let currentSuperliga = {};
+    let currentSupercopa = {};
+    let currentSupercopaUsers = {};
+    let loadedOpponentId = null;
+    let currentLiveRound = null;
+    let currentSeasonMembers = {};
+    let beltRounds = [];
+    let beltPlayers = [];
+    let beltPlayersReady = false;
+    const refreshBeltPodiums = () => {
+      if (alive && beltPlayersReady) setBeltPodiums(recentManausMonths(4).map((period) => calculateCinturaoMonthlyRanking(beltRounds, beltPlayers, period)));
+    };
     const stopAuth = onAuthStateChanged(auth, async (user) => {
       if (!user) {
         router.replace('/entrar');
@@ -70,10 +89,66 @@ export default function HomeScreen() {
       stopSeasonStatus = onValue(ref(database, 'seasons/2027/status'), (snapshot) => {
         if (alive) setSeasonStatus(snapshot.val());
       }, () => {});
-      try {
-        const profile = await loadPlayerProfile(user.uid);
+      stopBeltPodiums = onValue(ref(database, 'seasons/2027/rounds'), (snapshot) => {
+        beltRounds = Object.entries(snapshot.val() || {}).map(([id, round]) => ({ id, ...(round || {}) }));
+        refreshBeltPodiums();
+      }, () => {});
+      Promise.all([get(ref(database, 'seasons/2027/members')), get(ref(database, 'users'))]).then(([membersSnapshot, usersSnapshot]) => {
         if (!alive) return;
-        if (!isPlayerSetupComplete(profile)) {
+        const members = membersSnapshot.val() || {};
+        const users = usersSnapshot.val() || {};
+        beltPlayers = Object.entries(members).filter(([, member]) => member?.eligible === true).map(([uid]) => ({ uid, name: users[uid]?.name || uid, customTeamName: users[uid]?.customTeamName || '' }));
+        beltPlayersReady = true;
+        refreshBeltPodiums();
+      }).catch(() => {});
+      const updateSuperligaSummary = () => {
+        if (!alive) return;
+        const superliga = summarizeSuperliga2027(currentSuperliga, user.uid, currentLiveRound, currentSeasonMembers);
+        setCompetitionSummary((current) => ({ ...(current || {}), superliga }));
+      };
+      stopSuperliga = onValue(ref(database, 'tournaments/superliga/2027'), (snapshot) => {
+        currentSuperliga = snapshot.val() || {};
+        updateSuperligaSummary();
+      }, () => {});
+      const updateSupercopaSummary = () => {
+        if (!alive) return;
+        const cup = summarizeSupercopa(currentSupercopa, user.uid, currentSupercopaUsers, currentLiveRound);
+        setCompetitionSummary((current) => ({ ...(current || {}), supercopa: cup }));
+        const opponentId = getSupercopaOpponentId(currentSupercopa, user.uid);
+        if (!opponentId || opponentId === loadedOpponentId) return;
+        loadedOpponentId = opponentId;
+        Promise.all([
+          get(ref(database, `users/${opponentId}/name`)),
+          get(ref(database, `users/${opponentId}/customTeamName`)),
+        ]).then(([nameSnapshot, teamNameSnapshot]) => {
+          if (!alive || loadedOpponentId !== opponentId) return;
+          currentSupercopaUsers = { [opponentId]: { name: nameSnapshot.val(), customTeamName: teamNameSnapshot.val() } };
+          updateSupercopaSummary();
+        }).catch(() => {});
+      };
+      stopSupercopa = onValue(ref(database, 'tournaments/supercopa/2027'), (snapshot) => {
+        currentSupercopa = snapshot.val() || {};
+        updateSupercopaSummary();
+      }, () => {});
+      stopSeasonMembers = onValue(ref(database, 'seasons/2027/members'), (snapshot) => {
+        currentSeasonMembers = snapshot.val() || {};
+        updateSuperligaSummary();
+      }, () => {});
+      stopLiveRound = onValue(query(ref(database, 'seasons/2027/rounds'), orderByChild('status'), equalTo(1)), (snapshot) => {
+        const active = Object.entries(snapshot.val() || {})
+          .map(([id, round]) => makeRoundSnapshot(id, round))
+          .sort((a, b) => Number(b.roundNumber || 0) - Number(a.roundNumber || 0))[0] || null;
+        currentLiveRound = active;
+        updateSuperligaSummary();
+        updateSupercopaSummary();
+      }, () => {});
+      try {
+        const [profile, privateSnapshot] = await Promise.all([
+          loadPlayerProfile(user.uid),
+          get(ref(database, `privateUsers/${user.uid}`)).catch(() => null),
+        ]);
+        if (!alive) return;
+        if (!isPlayerSetupComplete(profile) || !isPersonalInfoComplete(privateSnapshot?.val?.())) {
           router.replace('/configurar-perfil');
           return;
         }
@@ -88,7 +163,7 @@ export default function HomeScreen() {
           const result = await loadHomeDashboardData(user.uid);
           if (alive) {
             setHomeRound(result.round);
-            setCompetitionSummary(result.competitions);
+            setCompetitionSummary((current) => ({ ...result.competitions, ...(current?.superliga ? { superliga: current.superliga } : {}), ...(current?.supercopa ? { supercopa: current.supercopa } : {}) }));
             setRoundSyncError(false);
           }
         } catch {
@@ -105,6 +180,11 @@ export default function HomeScreen() {
       stopAuth();
       stopSummary();
       stopSeasonStatus();
+      stopSuperliga();
+      stopSupercopa();
+      stopLiveRound();
+      stopSeasonMembers();
+      stopBeltPodiums();
     };
   }, [router]);
 
@@ -133,8 +213,28 @@ export default function HomeScreen() {
       router.push('/superliga');
       return;
     }
+    if (screen === 'Supercopa') {
+      router.push('/supercopa');
+      return;
+    }
+    if (screen === 'Recopa') {
+      router.push('/recopa');
+      return;
+    }
+    if (screen === 'Libertadores') {
+      router.push('/libertadores');
+      return;
+    }
     if (screen === 'Resta Um') {
       router.push('/resta-um');
+      return;
+    }
+    if (screen === 'Cinturão') {
+      router.push('/cinturao');
+      return;
+    }
+    if (screen === 'Fórmula Deprê' || screen === 'Formula Depre') {
+      router.push('/formula-depre');
       return;
     }
     comingSoon(screen);
@@ -168,7 +268,7 @@ export default function HomeScreen() {
                 <AppIcon name="bell" color="#F4F8FF" size={21} />
               </Pressable>
               {playerProfile?.isAdmin === true && <Pressable accessibilityRole="button" accessibilityLabel="Painel administrativo" onPress={() => router.push('/administrativo')} style={({ pressed }) => [styles.adminButton, pressed && styles.pressed]}>
-                <AppIcon name="shield" color="#C9F5A3" size={21} />
+                <AppIcon name="trophy" color="#F3CD5B" size={21} />
               </Pressable>}
             </View>
           </View>
@@ -192,7 +292,7 @@ export default function HomeScreen() {
         </View>
 
         {competitionSummary?.important && (
-          <Pressable accessibilityRole="button" onPress={() => comingSoon(competitionSummary.important.destination)} style={({ pressed }) => [styles.beltNotice, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="button" onPress={() => openTournament(competitionSummary.important.destination)} style={({ pressed }) => [styles.beltNotice, pressed && styles.pressed]}>
             <AppIcon name={competitionSummary.important.icon} color={competitionSummary.important.color} size={23} />
             <View style={styles.beltCopy}>
               <Text style={[styles.beltTitle, { color: competitionSummary.important.color }]}>{competitionSummary.important.title}</Text>
@@ -235,6 +335,11 @@ export default function HomeScreen() {
           ))}
         </View>
 
+        <Pressable accessibilityRole="button" accessibilityLabel="Abrir minijogos ADMBall" onPress={() => router.push('/admball')} style={({ pressed }) => [{ backgroundColor: '#12345a', padding: 18, borderRadius: 14, marginTop: 20 }, pressed && styles.pressed]}>
+          <Text style={{ color: '#b9f276', fontWeight: '900', fontSize: 12 }}>MINIJOGOS</Text>
+          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 20, marginTop: 4 }}>ADMBall</Text>
+          <Text style={{ color: '#bfd2e4', marginTop: 4 }}>Salas, partidas e arquibancada</Text>
+        </Pressable>
         <View style={[styles.sectionHead, styles.tournamentHead]}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>COMPETIÇÕES</Text>
           <Text style={styles.sectionAside}>ACOMPANHE A TURMA</Text>
@@ -244,9 +349,41 @@ export default function HomeScreen() {
             <TournamentTile key={tournament.name} tournament={tournament} onPress={() => openTournament(tournament.name)} />
           ))}
         </View>
+
+        <BeltPodiumCard data={beltPodiums} />
       </ScrollView>
 
     </SafeAreaView>
+  );
+}
+
+function BeltPodiumCard({ data }) {
+  if (!data) return null;
+  const [current, ...history] = data;
+  const medals = ['#F5D05A', '#C7D5E5', '#D99465'];
+  return (
+    <View style={styles.beltPodiumPanel}>
+      <View style={styles.beltPodiumHeader}>
+        <View style={styles.beltPodiumHeaderCopy}><Text style={styles.beltPodiumEyebrow}>DISPUTA MENSAL</Text><Text style={styles.beltPodiumTitle}>Cinturão · {formatManausMonth(current.period)}</Text><Text style={styles.beltPodiumSubtitle}>{current.rounds.length} rodada(s) considerada(s) · pontos individuais dos palpites</Text></View>
+      </View>
+      {current.rounds.length > 0 && current.ranking.slice(0, 3).map((entry, index) => (
+        <View key={entry.uid} style={styles.beltPodiumRow}>
+          <Text style={[styles.beltPodiumPlace, { color: medals[index] }]}>{entry.position}º</Text>
+          <View style={styles.beltPodiumPlayer}><Text numberOfLines={1} style={styles.beltPodiumName}>{entry.name}</Text><Text numberOfLines={1} style={styles.beltPodiumAudit}>{entry.roundPoints.length ? entry.roundPoints.map((item) => `R${item.roundNumber} ${item.points > 0 ? '+' : ''}${item.points}${item.status === 'live' ? ' •' : ''}`).join('  ·  ') : 'Sem rodadas do Cinturão neste mês'}</Text></View>
+          <Text style={styles.beltPodiumPoints}>{entry.points} pts</Text>
+        </View>
+      ))}
+      {!current.rounds.length && <Text style={styles.beltPodiumEmpty}>Nenhuma rodada marcada para o Cinturão neste mês.</Text>}
+      {current.rounds.length > 0 && !current.ranking.length && <Text style={styles.beltPodiumEmpty}>Nenhum jogador apto foi encontrado.</Text>}
+      <Text style={styles.beltHistoryTitle}>PÓDIOS DOS 3 MESES ANTERIORES</Text>
+      {history.map((month) => (
+        <View key={month.period} style={styles.beltHistoryRow}>
+          <Text style={styles.beltHistoryMonth}>{formatManausMonth(month.period)}</Text>
+          <Text numberOfLines={1} style={styles.beltHistoryLeaders}>{month.ranking.slice(0, 3).map((entry) => `${entry.position}. ${entry.name} · ${entry.points}`).join('   ') || 'Sem rodada registrada'}</Text>
+        </View>
+      ))}
+      <Text style={styles.beltPodiumFootnote}>A tabela soma as rodadas marcadas para o Cinturão. “•” indica pontuação ao vivo; resultados encerrados permanecem no histórico.</Text>
+    </View>
   );
 }
 
@@ -311,9 +448,9 @@ function makeRoundSnapshot(id, data = {}) {
 }
 
 function summarizeCompetitions({ users, uid, round, superliga2027, supercopa, restaUm, belt }) {
-  const superliga = summarizeSuperliga2027(superliga2027, uid);
+  const superliga = summarizeSuperliga2027(superliga2027, uid, round);
 
-  const cup = summarizeSupercopa(supercopa || {}, uid, users);
+  const cup = summarizeSupercopa(supercopa || {}, uid, users, round);
   const survival = summarizeRestaUm(restaUm, uid);
   let important = null;
   if (survival.eliminated) {
@@ -326,19 +463,18 @@ function summarizeCompetitions({ users, uid, round, superliga2027, supercopa, re
   return { superliga, supercopa: cup, restaUm: survival, important };
 }
 
-function summarizeSuperliga2027(data, uid) {
+function summarizeSuperliga2027(data, uid, liveRound = null, seasonMembers = {}) {
   const regular = data?.regular || {};
   const top8 = data?.top8 || {};
   const secondary = data?.secondary || {};
   const top8Ids = readParticipantIds(top8.participants);
   const secondaryIds = readParticipantIds(secondary.participants);
-  const regularClosed = [2, '2', 'complete', 'finished', 'closed'].includes(regular.status);
-
-  if (regularClosed && secondaryIds.includes(uid) && !top8Ids.includes(uid)) {
-    return { value: 'NA CHAVE', detail: 'X-Salada · mata-mata eliminatório' };
-  }
-
-  const phase = regularClosed && top8Ids.includes(uid) ? top8 : regular;
+  const splitStarted = isCompetitionPhaseStarted(top8.status) || isCompetitionPhaseStarted(secondary.status);
+  const regularClosed = isCompetitionPhaseFinished(regular.status);
+  const inTop8 = splitStarted && top8Ids.includes(uid);
+  const inSecondary = splitStarted && secondaryIds.includes(uid) && !inTop8;
+  const phase = inTop8 ? top8 : inSecondary ? secondary : regular;
+  const phaseKey = inTop8 ? 'top8' : inSecondary ? 'secondary' : 'regular';
   const raw = phase.standings || phase.table;
   const entries = Array.isArray(raw)
     ? raw.map((entry, index) => [entry?.playerId || entry?.uid || entry?.userId || String(index), entry])
@@ -353,12 +489,45 @@ function summarizeSuperliga2027(data, uid) {
       points: includesBonus ? points : points + bonus,
       roundPoints: Number(entry?.lastRoundPoints ?? entry?.roundPoints ?? 0) || 0,
       previousPosition: Number(entry?.previousPosition) || 999,
+      savedPosition: Number(entry?.position) || 999,
     };
-  }).sort((a, b) => b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition);
+  });
+  const participantIds = phaseKey === 'regular'
+    ? [...new Set([...readParticipantIds(phase.participants), ...Object.entries(seasonMembers).filter(([, member]) => member?.eligible === true).map(([id]) => id)])]
+    : readParticipantIds(phase.participants);
+  const rowIds = new Set(rows.map((row) => row.id));
+  participantIds.forEach((id) => {
+    if (!rowIds.has(id)) rows.push({ id, points: 0, roundPoints: 0, previousPosition: 999 });
+  });
+  if (!rows.some((row) => row.id === uid)) rows.push({ id: uid, points: 0, roundPoints: 0, previousPosition: 999 });
+
+  const configuredStages = data?.config?.roundStages || {};
+  const rawStages = liveRound?.superligaStages ?? liveRound?.superligaStage ?? configuredStages[liveRound?.id];
+  const stages = Array.isArray(rawStages) ? rawStages : rawStages ? [rawStages] : [];
+  const liveBelongsToPhase = liveRound && stages.includes(phaseKey);
+  const previousRanks = new Map([...rows]
+    .sort((a, b) => (liveBelongsToPhase ? b.points - a.points : (b.points - b.roundPoints) - (a.points - a.roundPoints)) || b.roundPoints - a.roundPoints || a.savedPosition - b.savedPosition || a.previousPosition - b.previousPosition)
+    .map((row, index) => [row.id, index + 1]));
+  rows.forEach((row) => {
+    const livePoints = liveBelongsToPhase ? calculateUserRoundScore(liveRound, row.id, { includeLive: true }) : 0;
+    row.points += livePoints;
+    row.roundPoints = liveBelongsToPhase ? livePoints : row.roundPoints;
+    if (liveBelongsToPhase || row.previousPosition === 999) row.previousPosition = previousRanks.get(row.id) || 999;
+  });
+  rows.sort((a, b) => b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition);
   const index = rows.findIndex((entry) => entry.id === uid);
-  if (index < 0) return { value: 'AGUARDANDO', detail: 'Classificação da Superliga 2027 aguardando publicação' };
-  const phaseName = phase === top8 ? 'Liga Top 8' : 'classificação geral';
-  return { value: `${index + 1}º`, detail: `${rows[index].points} pontos · ${phaseName}` };
+  const phaseName = inTop8 ? 'Liga Top 8' : inSecondary ? 'X-Salada' : 'Classificação geral';
+  const phaseStatus = isCompetitionPhaseFinished(phase.status) ? 'encerrada' : isCompetitionPhaseStarted(phase.status) ? 'em andamento' : regularClosed ? 'aguardando nova fase' : 'em andamento';
+  if (index < 0) return { value: 'AGUARDANDO', detail: `${phaseName} · ${phaseStatus}` };
+  return { value: `${index + 1}º`, detail: `${rows[index].points} pontos · ${phaseName} · ${phaseStatus}` };
+}
+
+function isCompetitionPhaseStarted(status) {
+  return status === 1 || status === true || ['1', 'active', 'em andamento', 'em_andamento'].includes(String(status || '').toLowerCase());
+}
+
+function isCompetitionPhaseFinished(status) {
+  return status === 2 || ['2', 'complete', 'finished', 'closed', 'concluida', 'concluída'].includes(String(status || '').toLowerCase());
 }
 
 function getSupercopaOpponentId(data, uid) {
@@ -369,14 +538,14 @@ function getSupercopaOpponentId(data, uid) {
       const match = asArray(currentRound?.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
       return match ? (match.player1Id === uid ? match.player2Id : match.player1Id) : null;
     }
-    const phaseKeys = ['quarterFinals', 'semiFinals', 'final', 'thirdPlace'];
-    for (const series of Object.values(data.series || {})) {
-      for (const phaseKey of phaseKeys) {
-        const phase = series?.phases?.[phaseKey];
-        if (Number(phase?.status) !== 1) continue;
-        const match = asArray(phase.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
-        if (match) return match.player1Id === uid ? match.player2Id : match.player1Id;
-      }
+    const phaseKeys = ['roundOf16', 'quarterFinals', 'semiFinals', 'final', 'thirdPlace'];
+    const ownSeries = Object.values(data.series || {}).find((series) => readParticipantIds(series?.participants).includes(uid))
+      || Object.values(data.series || {}).find((series) => phaseKeys.some((phaseKey) => asArray(series?.phases?.[phaseKey]?.matches).some((match) => [match.player1Id, match.player2Id].includes(uid))));
+    for (const phaseKey of phaseKeys) {
+      const phase = ownSeries?.phases?.[phaseKey];
+      if (Number(phase?.status) !== 1) continue;
+      const match = asArray(phase.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
+      if (match) return match.player1Id === uid ? match.player2Id : match.player1Id;
     }
     return null;
   }
@@ -404,33 +573,76 @@ function readParticipantIds(value) {
 
 function asArray(value) { return Array.isArray(value) ? value.filter(Boolean) : Object.values(value || {}).filter(Boolean); }
 
-function summarizeSupercopa(data, uid, users) {
+function getLiveSupercopaGroupRows(data, groupKey, liveRound) {
+  const savedRows = Object.values(data.standings?.groups?.[groupKey] || {});
+  const memberIds = Array.isArray(data.groups?.[groupKey]) ? data.groups[groupKey] : savedRows.map((row) => row.uid || row.playerId).filter(Boolean);
+  const stats = Object.fromEntries(memberIds.map((uid) => {
+    const saved = savedRows.find((row) => (row.uid || row.playerId) === uid) || {};
+    return [uid, { uid, games: 0, wins: 0, points: 0, goalsFor: 0, goalsAgainst: 0, superligaPosition: Number(saved.superligaPosition) || 999 }];
+  }));
+  let hasRoundScores = false;
+  asArray(data.groupRounds).filter((round) => [1, 2].includes(Number(round.status))).forEach((round) => {
+    const sourceMatchesLive = Number(round.status) === 1 && liveRound && (!round.sourceRoundId || round.sourceRoundId === liveRound.id);
+    asArray(round.matches).forEach((match) => {
+      const home = stats[match.player1Id]; const away = stats[match.player2Id];
+      if (!home || !away) return;
+      const manual = match.scoreSource === 'manual';
+      const first = sourceMatchesLive && !manual ? calculateUserRoundScore(liveRound, match.player1Id, { includeLive: true }) : match.player1Score;
+      const second = sourceMatchesLive && !manual ? calculateUserRoundScore(liveRound, match.player2Id, { includeLive: true }) : match.player2Score;
+      if (first === '' || second === '' || first === null || second === null || first === undefined || second === undefined || !Number.isFinite(Number(first)) || !Number.isFinite(Number(second))) return;
+      hasRoundScores = true;
+      const homeScore = Number(first); const awayScore = Number(second);
+      home.games += 1; away.games += 1;
+      home.goalsFor += homeScore; home.goalsAgainst += awayScore;
+      away.goalsFor += awayScore; away.goalsAgainst += homeScore;
+      if (homeScore > awayScore) { home.points += 3; home.wins += 1; }
+      else if (homeScore < awayScore) { away.points += 3; away.wins += 1; }
+      else { home.points += 1; away.points += 1; }
+    });
+  });
+  if (!hasRoundScores) return savedRows.sort((a, b) => Number(a.position || 999) - Number(b.position || 999));
+  return Object.values(stats).map((row) => ({ ...row, goalDifference: row.goalsFor - row.goalsAgainst }))
+    .sort((a, b) => b.points - a.points || b.wins - a.wins || b.goalDifference - a.goalDifference || b.goalsFor - a.goalsFor || a.superligaPosition - b.superligaPosition)
+    .map((row, index) => ({ ...row, position: index + 1 }));
+}
+
+function summarizeSupercopa(data, uid, users, liveRound = null) {
   if (!Object.keys(data).length) return { value: 'EM BREVE', detail: 'Aguardando a abertura da edição' };
   if (data?.config || data?.groupRounds) {
     const stage = data.config?.activeStage || 'groups';
     if (stage === 'finished' || Number(data.status) === 2) return { value: 'ENCERRADA', detail: 'Edição finalizada' };
-    if (!data.participants?.length || Number(data.status) === 0) return { value: 'EM BREVE', detail: 'Fase de grupos ainda não começou' };
+    if (!data.participants?.length || Number(data.status) === 0) return { value: 'EM BREVE', detail: 'Todos contra todos ainda não começou' };
     if (stage === 'groups') {
       const groupEntry = Object.entries(data.groups || {}).find(([key, members]) => key.startsWith('group') && Array.isArray(members) && members.includes(uid));
       if (!groupEntry) return { value: 'EM GRUPOS', detail: 'Você não está nesta edição' };
       const [groupKey] = groupEntry;
-      const groupStandings = Object.values(data.standings?.[groupKey] || {}).sort((a, b) => Number(a.position || 999) - Number(b.position || 999));
-      const position = groupStandings.findIndex((entry) => entry.uid === uid) + 1;
+      const groupRows = getLiveSupercopaGroupRows(data, groupKey, liveRound);
+      const ownRow = groupRows.find((entry) => (entry.uid || entry.playerId) === uid);
+      const position = ownRow?.position || (ownRow ? groupRows.indexOf(ownRow) + 1 : 0);
       const currentRound = asArray(data.groupRounds).find((entry) => Number(entry.status) === 1);
       const match = asArray(currentRound?.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
       const opponent = match ? (match.player1Id === uid ? match.player2Id : match.player1Id) : null;
       const letter = groupKey.replace('group', '');
-      return { value: 'FASE DE GRUPOS', detail: `${position ? `${position}º lugar · ` : ''}Grupo ${letter}`, important: match ? { icon: 'shield', color: '#8FE6FF', title: 'JOGO DA SUPERCOPA', detail: `Confronto contra ${users[opponent]?.customTeamName || users[opponent]?.name || 'seu adversário'}.`, destination: 'Supercopa' } : null };
+      return { value: position ? `${position}º LUGAR` : 'FASE DE GRUPOS', detail: `${ownRow?.points ?? 0} pts · Grupo ${letter}`, important: match ? { icon: 'shield', color: '#8FE6FF', title: 'JOGO DA SUPERCOPA', detail: `Confronto contra ${users[opponent]?.customTeamName || users[opponent]?.name || 'seu adversário'}.`, destination: 'Supercopa' } : null };
     }
-    const activeSeries = Object.entries(data.series || {}).find(([, series]) => Object.values(series?.phases || {}).some((phase) => Number(phase.status) === 1));
-    const phaseNames = { quarterFinals: 'Quartas de final', semiFinals: 'Semifinal', final: 'Final', thirdPlace: '3º lugar' };
-    if (!activeSeries) return { value: 'MATA-MATA', detail: 'Aguardando a próxima fase' };
-    const [seriesId, seriesData] = activeSeries;
-    const [phaseKey, phaseData] = Object.entries(seriesData.phases).find(([, phase]) => Number(phase.status) === 1) || [];
-    const match = asArray(phaseData?.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
-    const opponentId = match ? (match.player1Id === uid ? match.player2Id : match.player1Id) : null;
+    const seriesLabels = { A: 'Supercopa', B: 'Série B', C: 'Série C' };
+    const phaseNames = { roundOf16: 'Oitavas de final', quarterFinals: 'Quartas de final', semiFinals: 'Semifinal', final: 'Final', thirdPlace: 'Disputa de 3º lugar' };
+    const phaseOrder = ['roundOf16', 'quarterFinals', 'semiFinals', 'final', 'thirdPlace'];
+    const ownSeries = Object.entries(data.series || {}).find(([, series]) => readParticipantIds(series?.participants).includes(uid))
+      || Object.entries(data.series || {}).find(([, series]) => phaseOrder.some((phaseKey) => asArray(series?.phases?.[phaseKey]?.matches).some((match) => [match.player1Id, match.player2Id].includes(uid))));
+    if (!ownSeries) return { value: 'ELIMINADO', detail: 'Sem vaga ativa nas séries eliminatórias' };
+    const [seriesId, seriesData] = ownSeries;
+    const phaseKey = phaseOrder.find((key) => Number(seriesData.phases?.[key]?.status) === 1 && asArray(seriesData.phases?.[key]?.matches).some((match) => [match.player1Id, match.player2Id].includes(uid)))
+      || [...phaseOrder].reverse().find((key) => asArray(seriesData.phases?.[key]?.matches).some((match) => [match.player1Id, match.player2Id].includes(uid)));
+    const phaseData = seriesData.phases?.[phaseKey];
+    if (!phaseData) return { value: 'MATA-MATA', detail: `${seriesLabels[seriesId] || `Série ${seriesId}`} · aguardando a próxima fase` };
     const phaseName = phaseNames[phaseKey] || 'Mata-mata';
-    return { value: phaseName.toUpperCase(), detail: match ? `Série ${seriesId} · contra ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}` : `Série ${seriesId} · acompanhe os cruzamentos`, important: match ? { icon: 'shield', color: '#8FE6FF', title: `CONFRONTO: ${phaseName.toUpperCase()}`, detail: `Série ${seriesId} · ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}.`, destination: 'Supercopa' } : null };
+    const match = asArray(phaseData.matches).find((entry) => entry.player1Id === uid || entry.player2Id === uid);
+    const opponentId = match ? (match.player1Id === uid ? match.player2Id : match.player1Id) : null;
+    const seriesName = seriesLabels[seriesId] || `Série ${seriesId}`;
+    const value = Number(phaseData.status) === 2 ? `${phaseName.toUpperCase()} · ENCERRADA` : phaseName.toUpperCase();
+    const detail = `${seriesName}${opponentId ? ` · vs ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}` : ' · aguardando adversário'}`;
+    return { value, detail, important: match && Number(phaseData.status) === 1 ? { icon: 'shield', color: '#8FE6FF', title: `CONFRONTO: ${phaseName.toUpperCase()}`, detail: `${seriesName} · ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}.`, destination: 'Supercopa' } : null };
   }
   const stage = data.activeStage || 'groups';
   if (stage === 'groups') {
@@ -456,21 +668,20 @@ function summarizeSupercopa(data, uid, users) {
       important: match ? { icon: 'shield', color: '#8FE6FF', title: 'JOGO DA SUPERCOPA', detail: `Confronto contra ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'seu adversário'}.`, destination: 'Supercopa' } : null,
     };
   }
-  const phaseNames = { quarterFinals: 'Quartas de final', semiFinals: 'Semifinal', final: 'Final' };
+  const phaseNames = { roundOf16: 'Oitavas de final', quarterFinals: 'Quartas de final', semiFinals: 'Semifinal', final: 'Final' };
   const phaseName = phaseNames[stage] || (stage === 'finished' ? 'Encerrada' : 'Mata-mata');
   if (stage === 'finished') return { value: 'ENCERRADA', detail: 'Edição finalizada' };
   const phase = data[stage] || {};
   let match = null;
-  let series = 'Série A';
-  for (const [key, label] of [['matches', 'Série A'], ['b', 'Série B'], ['c', 'Série C']]) {
+  for (const key of ['matches', 'b', 'c']) {
     const found = Object.values(phase[key] || {}).find((entry) => [entry.homeTeam, entry.awayTeam, entry.player1Id, entry.player2Id].includes(uid));
-    if (found) { match = found; series = label; break; }
+    if (found) { match = found; break; }
   }
   const opponentId = match ? ([match.homeTeam || match.player1Id, match.awayTeam || match.player2Id].find((id) => id !== uid)) : null;
   return {
     value: phaseName.toUpperCase(),
-    detail: match ? `${series} · contra ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}` : 'Acompanhe os cruzamentos da fase',
-    important: match ? { icon: 'shield', color: '#8FE6FF', title: `CONFRONTO: ${phaseName.toUpperCase()}`, detail: `${series} · ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}.`, destination: 'Supercopa' } : null,
+    detail: match ? `Supercopa · contra ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}` : 'Acompanhe os cruzamentos da Supercopa',
+    important: match ? { icon: 'shield', color: '#8FE6FF', title: `SUPERCOPA · ${phaseName.toUpperCase()}`, detail: `Confronto contra ${users[opponentId]?.customTeamName || users[opponentId]?.name || 'adversário'}.`, destination: 'Supercopa' } : null,
   };
 }
 
@@ -738,6 +949,24 @@ const styles = StyleSheet.create({
   campaignStatusValue: { maxWidth: 104, color: '#C8E6A2', fontSize: 9, letterSpacing: .25, textAlign: 'right' },
   campaignCupValue: { color: '#8FE6FF' },
   campaignEliminatedValue: { color: '#FF817A' },
+  beltPodiumPanel: { marginHorizontal: 18, marginTop: 18, padding: 14, borderRadius: 16, backgroundColor: '#18283E', borderWidth: 1, borderColor: '#79683D' },
+  beltPodiumHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 },
+  beltPodiumHeaderCopy: { flex: 1 },
+  beltPodiumEyebrow: { color: '#E9C765', fontSize: 8, letterSpacing: 1, fontWeight: '900' },
+  beltPodiumTitle: { color: '#FFF4C8', fontSize: 13, fontWeight: '900', marginTop: 3 },
+  beltPodiumSubtitle: { color: '#AAB9CA', fontSize: 8, lineHeight: 12, marginTop: 3 },
+  beltPodiumRow: { minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: 'rgba(218,199,143,.14)' },
+  beltPodiumPlace: { width: 24, fontSize: 11, fontWeight: '900' },
+  beltPodiumPlayer: { flex: 1, minWidth: 0 },
+  beltPodiumName: { color: '#F0F4F8', fontSize: 10, fontWeight: '800' },
+  beltPodiumAudit: { color: '#9EAFC1', fontSize: 7, marginTop: 3 },
+  beltPodiumPoints: { color: '#FFF3C6', fontSize: 10, fontWeight: '900' },
+  beltPodiumEmpty: { color: '#ACBAC8', fontSize: 9, paddingVertical: 8 },
+  beltHistoryTitle: { color: '#CBB779', fontSize: 7, letterSpacing: .8, fontWeight: '900', marginTop: 12, marginBottom: 4 },
+  beltHistoryRow: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 7, borderTopWidth: 1, borderTopColor: 'rgba(218,199,143,.1)' },
+  beltHistoryMonth: { width: 95, color: '#C9D3DF', fontSize: 7, fontWeight: '800' },
+  beltHistoryLeaders: { flex: 1, color: '#AAB9C8', fontSize: 7 },
+  beltPodiumFootnote: { color: '#8495A8', fontSize: 7, lineHeight: 10, marginTop: 8 },
   tournamentHead: { marginTop: 24 },
   sectionAside: { color: '#8FA9C8', fontSize: 9, letterSpacing: .75, fontWeight: '800' },
   tournamentGrid: { marginHorizontal: 18, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },

@@ -24,3 +24,18 @@ export function isPlayerSetupComplete(profile) {
     && hasShield
     && hasAvatar;
 }
+
+export function isPersonalInfoComplete(privateData) {
+  const birthDate = String(privateData?.profile?.birthDate || '');
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
+  if (!match) return false;
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12);
+  const dateIsValid = parsed.getFullYear() === Number(match[1])
+    && parsed.getMonth() === Number(match[2]) - 1
+    && parsed.getDate() === Number(match[3])
+    && parsed >= new Date(1900, 0, 1)
+    && parsed <= new Date();
+  const payment = privateData?.payment || {};
+  const keyTypeIsValid = ['cpf', 'email', 'phone', 'random'].includes(String(payment.pixKeyType || ''));
+  return dateIsValid && Boolean(String(payment.pixKey || '').trim()) && keyTypeIsValid;
+}

@@ -3,8 +3,8 @@
     "name": "Brasileirão da Depressão",
     "slug": "brasileirao-da-depressao-2027",
     "scheme": "brasildepre",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "version": "1.0.1",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
@@ -16,7 +16,8 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "package": "com.platze.brdadepre"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -24,6 +25,25 @@
     "plugins": [
       "expo-router",
       "@react-native-vector-icons/material-design-icons"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3bce8196-328c-45f7-8e66-8e21f023c2a9"
+      }
+    },
+    "owner": "eliancap66",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3bce8196-328c-45f7-8e66-8e21f023c2a9",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD"
+    }
   }
 }

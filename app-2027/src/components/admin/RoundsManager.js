@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { get, onValue, push, ref, remove, set, update } from 'firebase/database';
 import { database } from '../../services/firebaseDatabase';
+import { calculateUserRoundScore } from '../../utils/restaUm';
+import { calculateFormulaSeason, FORMULA_DEPRE_POINTS } from '../../utils/formulaDepre';
 
 const SEASON = '2027';
 const ROUND_PATH = `seasons/${SEASON}/rounds`;
@@ -53,7 +55,7 @@ const ARGENTINE_BIG_TEAMS = ['riverplate', 'bocariver', 'bocajuniors'];
 const PREMIER_BIG_SIX = ['arsenal', 'chelsea', 'liverpool', 'manchestercity', 'manchesterunited', 'manutd', 'tottenham', 'spurs'];
 const BLANK_TOURNAMENTS = Object.fromEntries(TOURNAMENTS.map(({ id, defaultEnabled }) => [id, { enabled: defaultEnabled }]));
 
-export default function RoundsManager({ adminUid, seasonStatus }) {
+export default function RoundsManager({ adminUid, seasonStatus, memberships = {}, players = [] }) {
   const [rounds, setRounds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -74,6 +76,11 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
   const [apiResults, setApiResults] = useState([]);
   const [resultsLimit, setResultsLimit] = useState(40);
   const [showFilteredOut, setShowFilteredOut] = useState(false);
+  const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
+  const [finalizeBusy, setFinalizeBusy] = useState(false);
+  const [finalizeError, setFinalizeError] = useState('');
+  const [finalizeOptions, setFinalizeOptions] = useState({ superliga: true, supercopa: true });
+  const [supercopaLinkFound, setSupercopaLinkFound] = useState(false);
 
   useEffect(() => {
     const stopRounds = onValue(ref(database, ROUND_PATH), (snapshot) => {
@@ -90,7 +97,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
     const matchQuery = !query.trim() || `${round.roundNumber || round.seqNumber || ''} ${round.key} ${toArray(round.matches).map((match) => `${match.homeTeamName || match.externalHomeName || ''} ${match.awayTeamName || match.externalAwayName || ''}`).join(' ')}`.toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR'));
     const matchStatus = statusFilter === 'all' || String(round.status ?? 0) === statusFilter;
     return matchQuery && matchStatus;
-  }), [rounds, query, statusFilter]);
+  }).sort((a, b) => Number(b.roundNumber || b.seqNumber || 0) - Number(a.roundNumber || a.seqNumber || 0) || toTimestamp(b.finishTimestamp) - toTimestamp(a.finishTimestamp)), [rounds, query, statusFilter]);
 
   function openNewRound() {
     const nextNumber = rounds.reduce((highest, round) => Math.max(highest, Number(round.roundNumber || round.seqNumber) || 0), 0) + 1;
@@ -184,6 +191,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
           apiAwayTeamId: String(awayTeam.id || ''),
           statusShort: getEspnStatusShort(event.status?.type),
           elapsed: event.status?.period || null,
+          liveClock: event.status?.displayClock || event.status?.clock || '',
           liveScore: { home: parseScore(home.score), away: parseScore(away.score) },
           includedByDefault,
           filterReason: decision.include && !meetsLeadTime ? 'jogo com menos de 18h para abrir uma nova rodada' : decision.reason,
@@ -212,7 +220,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
         matchId: `espn-${fixture.league.code}-${fixture.apiFixtureId}`,
         apiProvider: 'espn', apiFixtureId: fixture.apiFixtureId, apiLeagueCode: fixture.league.code,
         apiLeagueName: fixture.leagueName, apiHomeTeamId: fixture.apiHomeTeamId, apiAwayTeamId: fixture.apiAwayTeamId,
-        liveStatus: fixture.statusShort, elapsed: fixture.elapsed, liveScore: fixture.liveScore,
+        liveStatus: fixture.statusShort, elapsed: fixture.elapsed, liveClock: fixture.liveClock, liveScore: fixture.liveScore,
       };
     });
     setForm((current) => {
@@ -223,19 +231,52 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
     setApiError('');
   }
 
-  async function saveRound() {
+  async function saveRound(confirmFinalize = false) {
     if (saving) return;
     const errors = validateRoundForm(form, rounds, editingKey, seasonStatus);
     if (errors.length) { setFormError(errors.join('\n')); return; }
+    let oldRound = editingKey ? rounds.find((round) => round.key === editingKey) || null : null;
+    if (editingKey) {
+      try {
+        const latestSnapshot = await get(ref(database, `${ROUND_PATH}/${editingKey}`));
+        if (!latestSnapshot.exists()) { setFormError('A rodada não existe mais no banco. Atualize a lista antes de continuar.'); return; }
+        oldRound = latestSnapshot.val() || {};
+      } catch (cause) {
+        setFormError(`Não foi possível reler a rodada antes de salvar. Nenhum dado foi alterado. ${cause?.message || ''}`.trim());
+        return;
+      }
+    }
     const matchData = form.matches.map((match) => {
-      const existing = findExistingMatch(rounds.find((round) => round.key === editingKey)?.matches, match);
+      const existing = findExistingMatch(oldRound?.matches, match);
       const { localDate, localTime, ...fields } = match;
       return { ...(existing || {}), ...fields, finalResult: match.finalResult || existing?.finalResult };
     }).map((match) => { if (!match.finalResult) delete match.finalResult; return match; });
     const sortedMatches = matchData.sort((a, b) => toTimestamp(a.timestamp) - toTimestamp(b.timestamp));
     const tournamentConfig = form.tournamentConfig;
     const tournaments = TOURNAMENTS.filter(({ id }) => tournamentConfig[id]?.enabled).map(({ id }) => id);
-  const roundData = {
+    const isFinalizing = Boolean(editingKey && Number(form.status) === 2);
+    if (isFinalizing && !confirmFinalize) {
+      const incompleteResults = sortedMatches.filter((match) => !isCompleteFinalResult(match.finalResult));
+      if (incompleteResults.length) {
+        setFormError(`Ainda faltam resultados oficiais em ${incompleteResults.length} jogo(s). Sincronize ou informe os placares antes de concluir e calcular a pontuação.`);
+        return;
+      }
+      let linkedSupercopaRound = false;
+      if (tournamentConfig.supercopa?.enabled) {
+        const snapshot = await get(ref(database, `tournaments/supercopa/${SEASON}/groupRounds`));
+        const value = snapshot.val() || {};
+        const entries = Array.isArray(value) ? value : Object.values(value);
+        linkedSupercopaRound = entries.some((round) => round?.sourceRoundId === editingKey && [1, 2].includes(Number(round.status)));
+      }
+      setSupercopaLinkFound(linkedSupercopaRound);
+      setFinalizeOptions({ superliga: tournamentConfig.superliga?.enabled === true, supercopa: linkedSupercopaRound });
+      setFinalizeError('');
+      setFinalizeModalOpen(true);
+      return;
+    }
+    const savedAt = nowTimestamp();
+    const roundData = {
+      ...(oldRound || {}),
       roundNumber: Number(form.roundNumber), seqNumber: Number(form.roundNumber),
       name: `Rodada ${Number(form.roundNumber)}`,
       status: Number(form.status),
@@ -243,32 +284,164 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
       startTimestamp: sortedMatches[0]?.timestamp || '',
       roundDate: sortedMatches[0]?.timestamp || '',
       resultPolicy: 'regulation_time',
+      superligaStage: oldRound?.superligaStage ?? null,
+      superligaStages: oldRound?.superligaStages ?? null,
       tournaments,
       tournamentConfig,
       matches: sortedMatches,
-      updatedAt: Date.now(), updatedBy: adminUid || null,
-      ...(editingKey ? {} : { createdAt: Date.now(), createdBy: adminUid || null }),
+      updatedAt: savedAt, updatedBy: adminUid || null,
+      ...(editingKey ? {} : { createdAt: savedAt, createdBy: adminUid || null }),
     };
     setSaving(true); setFormError('');
     try {
       if (editingKey) {
-        const oldRound = rounds.find((round) => round.key === editingKey);
         const removedPredictions = predictionCount(oldRound?.matches) - predictionCount(roundData.matches);
         if (removedPredictions > 0) {
           const confirmed = await confirmAsync('Alteração pode remover palpites', `A edição remove ${removedPredictions} palpite(s) que já estão salvos. Quer criar o backup e continuar?`);
           if (!confirmed) { setSaving(false); return; }
         }
+        if (isFinalizing && confirmFinalize && tournamentConfig.superliga?.enabled && !finalizeOptions.superliga) {
+          setFinalizeError('A Superliga está vinculada a esta rodada. Mantenha “Consolidar pontuação” marcado para que os pontos não desapareçam da classificação ao concluir.');
+          return;
+        }
         if (oldRound) await createRoundBackup(editingKey, oldRound, 'edit-round');
-        await update(ref(database, `${ROUND_PATH}/${editingKey}`), roundData);
+        let finalizationUpdates = {};
+        if (isFinalizing) finalizationUpdates = await prepareFinalizationUpdates(editingKey, roundData, finalizeOptions);
+        await update(ref(database), { [`${ROUND_PATH}/${editingKey}`]: roundData, ...finalizationUpdates });
       } else {
         const newRef = push(ref(database, ROUND_PATH));
         await set(newRef, roundData);
       }
       setEditorOpen(false); setEditingKey(null); setForm(blankRound());
+      setFinalizeModalOpen(false);
       Alert.alert('Rodada salva', `Rodada ${roundData.roundNumber} salva na temporada ${SEASON}.`);
     } catch (cause) {
-      setFormError(cause?.message || 'Não foi possível salvar. Confira a conexão e as regras do Realtime Database.');
-    } finally { setSaving(false); }
+      if (isFinalizing && confirmFinalize) setFinalizeError(cause?.message || 'Não foi possível concluir o processamento. A rodada não foi salva.');
+      else setFormError(cause?.message || 'Não foi possível salvar. Confira a conexão e as regras do Realtime Database.');
+    } finally { setSaving(false); setFinalizeBusy(false); }
+  }
+
+  async function confirmRoundFinalization() {
+    if (finalizeBusy) return;
+    setFinalizeBusy(true);
+    await saveRound(true);
+  }
+
+  async function prepareFinalizationUpdates(roundId, roundData, options) {
+    const updates = {};
+    if (options.superliga && roundData.tournamentConfig?.superliga?.enabled) {
+      const leagueSnapshot = await get(ref(database, `tournaments/superliga/${SEASON}`));
+      const league = leagueSnapshot.val() || {};
+      const configured = league.config?.roundStages?.[roundId];
+      const stages = normalizeSuperligaStages(roundData.superligaStages).length
+        ? normalizeSuperligaStages(roundData.superligaStages)
+        : normalizeSuperligaStages(roundData.superligaStage).length
+          ? normalizeSuperligaStages(roundData.superligaStage)
+          : normalizeSuperligaStages(configured);
+      if (!stages.length) throw new Error('A rodada está marcada para a Superliga, mas ainda não foi vinculada à Fase geral ou às Finais na gestão da Superliga.');
+      for (const stage of stages) {
+        const phase = league[stage] || {};
+        if (normalizePhaseStatus(phase.status) !== 'active') throw new Error(`A etapa ${superligaStageLabel(stage)} está vinculada, mas não está Em Andamento. Ajuste o status antes de concluir a rodada.`);
+        const participantIds = readIds(phase.participants).filter((uid) => memberships[uid]?.eligible === true);
+        if (!participantIds.length) throw new Error(`A etapa ${superligaStageLabel(stage)} não tem participantes aptos para consolidar.`);
+        const rawStandings = phase.standings || phase.table || {};
+        const standings = normalizeStandings(rawStandings, participantIds);
+        const auditRef = `tournaments/superliga/${SEASON}/roundScores/${stage}/${roundId}`;
+        const auditSnapshot = await get(ref(database, auditRef));
+        const previousAudit = auditSnapshot.val() || {};
+        const hasPreviousStandings = Object.keys(previousAudit.previousStandingsByUser || {}).length > 0;
+        const standingsBeforeRound = hasPreviousStandings
+          ? normalizeStandings(previousAudit.previousStandingsByUser, participantIds)
+          : standings;
+        const roundPointsByUser = {};
+        participantIds.forEach((uid) => { roundPointsByUser[uid] = calculateUserRoundScore(roundData, uid); });
+        const phasePoints = (entry) => numericPoints(entry) + (!includesStartingBonus(entry) ? Number(phase.startingBonus?.[entry.uid] ?? phase.startingBonusByUid?.[entry.uid] ?? entry.startingBonus ?? entry.bonus ?? 0) || 0 : 0);
+        const beforeRanks = [...standingsBeforeRound].sort((a, b) => phasePoints(b) - phasePoints(a) || Number(b.lastRoundPoints || 0) - Number(a.lastRoundPoints || 0) || Number(a.position || 9999) - Number(b.position || 9999));
+        const oldPositions = Object.fromEntries(beforeRanks.map((entry, index) => [entry.uid, Number(entry.position) || index + 1]));
+        const nextStandings = standingsBeforeRound.map((entry) => {
+          if (!participantIds.includes(entry.uid)) return entry;
+          const oldContribution = Number(previousAudit.roundPointsByUser?.[entry.uid] || 0);
+          const earned = numericPoints(entry) + roundPointsByUser[entry.uid] - (hasPreviousStandings ? 0 : oldContribution);
+          return { ...entry, uid: entry.uid, earnedPoints: earned, lastRoundPoints: roundPointsByUser[entry.uid], previousPosition: oldPositions[entry.uid] || 9999, updatedAt: Date.now() };
+        });
+        nextStandings.sort((a, b) => phasePoints(b) - phasePoints(a) || Number(b.lastRoundPoints || 0) - Number(a.lastRoundPoints || 0) || Number(a.previousPosition || 9999) - Number(b.previousPosition || 9999));
+        nextStandings.forEach((entry, index) => { entry.position = index + 1; });
+        const savedStandings = Array.isArray(rawStandings) ? nextStandings : Object.fromEntries(nextStandings.map(({ uid, ...entry }) => [uid, entry]));
+        updates[`tournaments/superliga/${SEASON}/${stage}/standings`] = savedStandings;
+        updates[auditRef] = { roundId, roundNumber: roundData.roundNumber, stage, roundPointsByUser, totalsByUser: Object.fromEntries(nextStandings.map((entry) => [entry.uid, phasePoints(entry)])), previousStandingsByUser: hasPreviousStandings ? previousAudit.previousStandingsByUser : Object.fromEntries(standings.map((entry) => [entry.uid, entry])), calculatedAt: Date.now(), calculatedBy: adminUid || null };
+      }
+    }
+    if (options.supercopa && roundData.tournamentConfig?.supercopa?.enabled) {
+      const copaSnapshot = await get(ref(database, `tournaments/supercopa/${SEASON}`));
+      const copa = copaSnapshot.val() || {};
+      const roundsAreArray = Array.isArray(copa.groupRounds);
+      const groupEntries = roundsAreArray ? copa.groupRounds.map((round, index) => [String(index), round]) : Object.entries(copa.groupRounds || {});
+      const linkedEntry = groupEntries.find(([, round]) => round?.sourceRoundId === roundId && [1, 2].includes(Number(round?.status)));
+      if (!linkedEntry) throw new Error('O vínculo da Supercopa mudou desde que o modal foi aberto. Atualize a tela e confira a rodada antes de concluir.');
+      const [groupRoundKey, storedRound] = linkedEntry;
+      const groupPath = `tournaments/supercopa/${SEASON}/groupRounds/${groupRoundKey}`;
+      const matchEntries = Array.isArray(storedRound.matches) ? storedRound.matches.map((match, index) => [String(index), match]) : Object.entries(storedRound.matches || {});
+      const invalidManualMatch = matchEntries.some(([, match]) => match?.scoreSource === 'manual' && (!isValidSignedPoints(match.player1Score) || !isValidSignedPoints(match.player2Score)));
+      if (invalidManualMatch) throw new Error('A rodada vinculada da Supercopa tem placar manual incompleto. Complete os pontos na gestão da Supercopa antes de concluir.');
+      if (matchEntries.some(([, match]) => match?.scoreSource !== 'manual' && (!match.player1Id || !match.player2Id))) throw new Error('Um confronto da rodada da Supercopa está sem jogador definido; ajuste o confronto antes de concluir.');
+      if (Number(storedRound.status) !== 2) {
+        updates[`${groupPath}/status`] = 2;
+        updates[`${groupPath}/closedAt`] = Date.now();
+        updates[`${groupPath}/closedBy`] = adminUid || null;
+      }
+      matchEntries.forEach(([matchKey, match]) => {
+        if (match?.scoreSource === 'manual') return;
+        updates[`${groupPath}/matches/${matchKey}/player1Score`] = calculateUserRoundScore(roundData, match.player1Id);
+        updates[`${groupPath}/matches/${matchKey}/player2Score`] = calculateUserRoundScore(roundData, match.player2Id);
+        updates[`${groupPath}/matches/${matchKey}/scoreSource`] = 'seasonRound';
+        updates[`${groupPath}/matches/${matchKey}/sourceRoundId`] = roundId;
+        updates[`${groupPath}/matches/${matchKey}/calculatedAt`] = Date.now();
+      });
+    }
+    if (roundData.tournamentConfig?.formulaDepre?.enabled === true || roundData.tournamentConfig?.superliga?.enabled === true || roundData.tournamentConfig?.superliga === true || roundData.tournaments?.includes?.('superliga')) {
+      const formulaPath = `tournaments/formulaDepre/${SEASON}`;
+      const formulaSnapshot = await get(ref(database, formulaPath));
+      const formula = formulaSnapshot.val() || {};
+      if (formula.status === 'active') {
+        const eligiblePlayers = players.filter((player) => memberships[player.uid]?.eligible === true);
+        const teams = normalizeFormulaTeams(formula.teams);
+        const assignments = { ...Object.fromEntries(players.map((player) => [player.uid, player.formulaDepreTeamId || ''])), ...(formula.assignments || {}) };
+        if (!eligiblePlayers.length || !teams.length || eligiblePlayers.some((player) => !teams.some((team) => team.id === assignments[player.uid]))) {
+          throw new Error('A Fórmula Deprê está em andamento, mas falta escuderia para algum jogador apto. Ajuste a escalação antes de concluir esta rodada.');
+        }
+        const seasonRounds = rounds.map((round) => ({ ...round, id: round.key })).filter((round) => round.id !== roundId);
+        seasonRounds.push({ ...roundData, id: roundId });
+        const calculated = calculateFormulaSeason(seasonRounds, eligiblePlayers, assignments, teams);
+        const now = Date.now();
+        const roundAudit = {
+          ...(formula.roundAudit || {}),
+          [roundId]: {
+            roundId,
+            roundNumber: Number(roundData.roundNumber || roundData.seqNumber || 0),
+            pointsSystem: FORMULA_DEPRE_POINTS,
+            results: calculated.rounds[roundId]?.results || {},
+            calculatedAt: now,
+            calculatedBy: adminUid || null,
+          },
+        };
+        updates[formulaPath] = {
+          ...formula,
+          seasonYear: Number(SEASON),
+          sourceTournament: 'superliga',
+          pointsSystem: FORMULA_DEPRE_POINTS,
+          roundsProcessed: calculated.roundsProcessed,
+          rounds: calculated.rounds,
+          standings: calculated.standings,
+          constructors: calculated.constructors,
+          roundAudit,
+          updatedAt: now,
+          updatedBy: adminUid || null,
+          lastProcessedRoundId: roundId,
+        };
+        if (Object.keys(formula).length) updates[`backups/tournaments/formulaDepre/${SEASON}/${now}`] = { reason: 'global-round-finalization', createdAt: now, createdBy: adminUid || null, data: formula };
+      }
+    }
+    return updates;
   }
 
   function requestDelete(round) {
@@ -295,15 +468,18 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
   }
 
   async function syncLiveScores(round) {
-    if (syncingRoundKey || Number(round.status) !== 1) return;
+    const isActiveRound = Number(round.status) === 1;
+    if (syncingRoundKey || !isActiveRound) return;
     setSyncingRoundKey(round.key);
     try {
       const now = currentTimestamp();
       const targets = toArray(round.matches).map((match, index) => ({ match, index }))
-        .filter(({ match }) => match?.apiProvider === 'espn' && match.apiFixtureId && match.apiLeagueCode && !match.finalResult)
-        .filter(({ match }) => isReadyForScoreSync(match.timestamp, now));
+        .filter(({ match }) => match?.apiProvider === 'espn' && match.apiFixtureId && match.apiLeagueCode && (isActiveRound
+          ? (!match.finalResult || match.playerGoalSynced !== true || ['LIVE', 'HT'].includes(match.liveStatus))
+          : Boolean(match.finalResult)))
+        .filter(({ match }) => !isActiveRound || isReadyForScoreSync(match.timestamp, now));
       if (!targets.length) {
-        Alert.alert('Sem jogos ESPN para atualizar', 'A rodada ativa não tem jogos ESPN pendentes de resultado final.');
+        Alert.alert('Sem partidas ESPN para conferir', 'Não encontrei jogos finalizados desta rodada com dados de gols e assistências na ESPN.');
         return;
       }
 
@@ -332,7 +508,7 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
         const byId = new Map(events.map((event) => [String(event.id), event]));
         group.entries.forEach(({ match, index }) => {
           const event = byId.get(String(match.apiFixtureId));
-          if (event) eventMap.set(index, { match, event });
+          if (event) eventMap.set(index, { match, event, liveStatus: getEspnStatusShort(event.status?.type) });
         });
       });
 
@@ -340,25 +516,28 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
       let updated = 0;
       let finalized = 0;
       let review = 0;
-      Object.entries(Object.fromEntries(eventMap)).forEach(([index, { match, event }]) => {
+      Object.entries(Object.fromEntries(eventMap)).forEach(([index, { match, event, liveStatus }]) => {
         checked++;
         const path = `${ROUND_PATH}/${round.key}/matches/${index}`;
         const competitors = event.competitions?.[0]?.competitors || [];
         const home = competitors.find((item) => item.homeAway === 'home') || competitors[0] || {};
         const away = competitors.find((item) => item.homeAway === 'away') || competitors[1] || {};
-        const liveStatus = getEspnStatusShort(event.status?.type);
         const homeScore = parseScore(home.score);
         const awayScore = parseScore(away.score);
         let changed = false;
-        if (match.liveStatus !== liveStatus) { updates[`${path}/liveStatus`] = liveStatus; changed = true; }
-        if (event.status?.period !== undefined && match.elapsed !== event.status.period) { updates[`${path}/elapsed`] = event.status.period; changed = true; }
-        if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
-          updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
-          changed = true;
+        if (isActiveRound) {
+          if (match.liveStatus !== liveStatus) { updates[`${path}/liveStatus`] = liveStatus; changed = true; }
+          if (event.status?.period !== undefined && match.elapsed !== event.status.period) { updates[`${path}/elapsed`] = event.status.period; changed = true; }
+          const liveClock = String(event.status?.displayClock || event.status?.clock || '');
+          if (match.liveClock !== liveClock) { updates[`${path}/liveClock`] = liveClock || null; changed = true; }
+          if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
+            updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
+            changed = true;
+          }
         }
-        updates[`${path}/lastScoreSyncAt`] = now;
+        if (isActiveRound) updates[`${path}/lastScoreSyncAt`] = now;
 
-        if (liveStatus === 'FT') {
+        if (isActiveRound && liveStatus === 'FT') {
           if (hasExtraTimeOrPenalties(event)) {
             if (match.needsManualReview !== true) {
               updates[`${path}/needsManualReview`] = true;
@@ -379,18 +558,53 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
         if (changed) updated++;
       });
 
+      const summaryTargets = [...eventMap.entries()]
+        .filter(([, value]) => ['LIVE', 'HT', 'FT'].includes(value.liveStatus) && (!isActiveRound || !value.match.playerGoalSynced || ['LIVE', 'HT'].includes(value.liveStatus)))
+        .map(([index, value]) => ({ index, ...value }));
+      let failedSummaries = 0;
+      const summaries = await mapConcurrent(summaryTargets, 6, async (target) => {
+        try { return { target, stats: await fetchEspnPlayerStats(target.match.apiLeagueCode, target.match.apiFixtureId) }; }
+        catch { failedSummaries++; return { target, stats: null }; }
+      });
+      const previousByMatch = round.playerGoalsByMatch || {};
+      const nextByMatch = { ...previousByMatch };
+      summaries.forEach(({ target, stats }) => {
+        if (!stats) return;
+        const matchKey = String(target.index);
+        nextByMatch[matchKey] = stats;
+        updates[`${ROUND_PATH}/${round.key}/playerGoalsByMatch/${matchKey}`] = Object.keys(stats).length ? stats : null;
+        updates[`${ROUND_PATH}/${round.key}/matches/${matchKey}/playerGoalSyncAt`] = now;
+        if (target.liveStatus === 'FT') updates[`${ROUND_PATH}/${round.key}/matches/${matchKey}/playerGoalSynced`] = true;
+      });
+      const successfulSummaries = summaries.filter(({ stats }) => stats !== null);
+      if (successfulSummaries.length) {
+        const goals = aggregatePlayerGoals(round.playerGoals || {}, nextByMatch, now);
+        updates[`${ROUND_PATH}/${round.key}/playerGoals`] = Object.keys(goals).length ? goals : null;
+      }
+      const statusByMatch = new Map(toArray(round.matches).map((match, index) => [String(index), match?.liveStatus || 'NS']));
+      const syncedByMatch = new Map(toArray(round.matches).map((match, index) => [String(index), match?.playerGoalSynced === true]));
+      eventMap.forEach(({ liveStatus }, index) => statusByMatch.set(String(index), liveStatus));
+      summaries.forEach(({ target, stats }) => { if (stats && target.liveStatus === 'FT') syncedByMatch.set(String(target.index), true); });
+      const espnMatches = toArray(round.matches).map((match, index) => ({ match, index })).filter(({ match }) => match?.apiProvider === 'espn' && match.apiFixtureId);
+      const statsComplete = espnMatches.length > 0 && espnMatches.every(({ index }) => {
+        const status = statusByMatch.get(String(index));
+        return status === 'CANC' || status === 'PST' || (status === 'FT' && syncedByMatch.get(String(index)) === true);
+      });
+      updates[`${ROUND_PATH}/${round.key}/playerGoalSyncComplete`] = statsComplete;
+
       if (Object.keys(updates).length) {
         if (finalized > 0) await createRoundBackup(round.key, round, 'sync-espn-final-results');
         updates[`${ROUND_PATH}/${round.key}/lastScoreSyncAt`] = now;
         await update(ref(database), updates);
       }
-      Alert.alert('Placar atualizado', `${checked} jogo(s) conferido(s) · ${updated} atualizado(s) · ${finalized} resultado(s) final(is) registrado(s)${review ? ` · ${review} para revisão manual` : ''}${failedQueries ? ` · ${failedQueries} consulta(s) ESPN falharam` : ''}.`);
+      Alert.alert(isActiveRound ? 'Placar atualizado' : 'Estatísticas atualizadas', `${checked} jogo(s) conferido(s) · ${updated} placar(es) atualizado(s) · ${finalized} resultado(s) final(is) registrado(s) · ${successfulSummaries.length} estatística(s) de artilheiro atualizada(s)${review ? ` · ${review} para revisão manual` : ''}${failedQueries || failedSummaries ? ` · ${failedQueries + failedSummaries} consulta(s) ESPN falharam` : ''}.`);
     } catch (cause) {
       Alert.alert('Falha na sincronização', cause?.message || 'Não foi possível consultar a ESPN. Tente novamente.');
     } finally { setSyncingRoundKey(null); }
   }
 
   const filteredFixtures = useMemo(() => showFilteredOut ? apiResults : apiResults.filter((fixture) => fixture.includedByDefault), [apiResults, showFilteredOut]);
+  const editingRound = rounds.find((round) => round.key === editingKey);
   if (editorOpen) return <View style={styles.root}>
     <View style={styles.editorHeader}>
       <Pressable accessibilityRole="button" onPress={() => setEditorOpen(false)} style={styles.backButton}><MaterialDesignIcons name="arrow-left" size={20} color="#E6F1FF" /></Pressable>
@@ -441,6 +655,45 @@ export default function RoundsManager({ adminUid, seasonStatus }) {
       {!!formError && <Text style={styles.errorText}>{formError}</Text>}
       <View style={styles.actionRow}><Pressable onPress={() => setEditorOpen(false)} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><PrimaryAction title={saving ? 'Salvando…' : 'Salvar rodada'} icon={saving ? null : 'content-save-outline'} onPress={saveRound} disabled={saving} /></View>
     </ScrollView>
+    <Modal transparent visible={finalizeModalOpen} animationType="fade" onRequestClose={() => { if (!finalizeBusy) setFinalizeModalOpen(false); }}>
+      <View style={styles.modalShade}>
+        <View style={styles.finalizeModal}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleCopy}>
+              <Text style={styles.modalTitle}>{Number(editingRound?.status) === 2 ? 'Recalcular' : 'Concluir'} rodada {form.roundNumber}</Text>
+              <Text style={styles.modalSubtitle}>Confira os torneios ligados antes de gravar o fechamento.</Text>
+            </View>
+            <MaterialDesignIcons name="clipboard-check-outline" size={25} color="#B9F276" />
+          </View>
+          <ScrollView style={styles.finalizeOptionsList} showsVerticalScrollIndicator={false}>
+          <View style={styles.finalizeSummary}>
+            <MaterialDesignIcons name="check-circle" size={18} color="#B9F276" />
+            <View style={styles.flex}><Text style={styles.finalizeItemTitle}>Rodada global</Text><Text style={styles.finalizeItemCopy}>Salvar resultados e deixar os palpites como concluídos.</Text></View>
+          </View>
+          {form.tournamentConfig.superliga?.enabled && <FinalizeOption
+            title="Superliga · consolidar pontuação · obrigatório"
+            detail="Calcula palpites, jogo estrela, coringa e artilheiro; grava pontos, posição anterior e auditoria por jogador."
+            selected={finalizeOptions.superliga}
+            mandatory
+          />}
+          {form.tournamentConfig.supercopa?.enabled && <FinalizeOption
+            title="Supercopa · concluir rodada vinculada"
+            detail="Atualiza os pontos dos confrontos ligados a esta rodada e encerra a rodada de grupos que está em andamento."
+            selected={finalizeOptions.supercopa}
+            onPress={() => setFinalizeOptions((current) => ({ ...current, supercopa: !current.supercopa }))}
+          />}
+          {form.tournamentConfig.supercopa?.enabled && !supercopaLinkFound && <FinalizeInfo icon="link-off" title="Supercopa · sem vínculo ativo" detail="Não encontrei uma rodada de grupos em andamento ligada a esta rodada global. Nenhuma rodada da Supercopa será encerrada." />}
+          {form.tournamentConfig.restaUm?.enabled && <FinalizeInfo icon="skull-outline" title="Resta Um · apuração disponível" detail="A rodada concluída libera a prévia do corte. A eliminação continua exigindo confirmação na tela do Resta Um." />}
+          {['libertadores', 'recopa', 'formulaDepre', 'cinturao'].filter((id) => form.tournamentConfig[id]?.enabled).map((id) => <FinalizeInfo key={id} icon={id === 'formulaDepre' ? 'flag-checkered' : 'trophy-outline'} title={`${TOURNAMENTS.find((item) => item.id === id)?.label} · vinculada`} detail={id === 'formulaDepre' ? 'As rodadas da Superliga entram no campeonato. Com a Fórmula ativa, o fechamento recalcula pilotos e construtores e guarda auditoria.' : id === 'cinturao' ? 'Use a gestão do Cinturão para importar o resultado, se houver um combate configurado para esta rodada.' : 'Confira ou importe o placar na tela da competição; o status da fase continua sob controle do gestor.'} />)}
+          </ScrollView>
+          {!!finalizeError && <Text style={styles.errorText}>{finalizeError}</Text>}
+          <View style={styles.actionRow}>
+            <Pressable disabled={finalizeBusy} onPress={() => setFinalizeModalOpen(false)} style={styles.cancelButton}><Text style={styles.cancelText}>Voltar</Text></Pressable>
+            <PrimaryAction title={finalizeBusy ? 'Consolidando…' : 'Confirmar encerramento'} icon={finalizeBusy ? null : 'check'} onPress={confirmRoundFinalization} disabled={finalizeBusy} />
+          </View>
+        </View>
+      </View>
+    </Modal>
   </View>;
 
   return <View style={styles.root}>
@@ -460,7 +713,7 @@ function RoundCard({ round, onEdit, onDelete, onSync, syncing }) {
   const lastSync = Number(round.lastScoreSyncAt) || 0;
   return <View style={styles.roundCard}>
     <View style={styles.roundCardTop}><View style={styles.numberBadge}><Text style={styles.numberBadgeLabel}>RODADA</Text><Text style={styles.numberBadgeValue}>{round.roundNumber || round.seqNumber || '—'}</Text></View><View style={styles.roundCardInfo}><View style={styles.roundCardMeta}><View style={[styles.statusDot, { backgroundColor: status.id === 1 ? '#B9F276' : status.id === 2 ? '#7DC5FF' : '#9AAFC4' }]} /><Text style={styles.roundStatus}>{status.label}</Text><Text style={styles.dotSep}>·</Text><Text style={styles.matchCount}>{toArray(round.matches).length} jogos</Text></View><Text style={styles.roundDate}>{formatDateTime(round.finishTimestamp || round.startTimestamp)}</Text><Text numberOfLines={2} style={styles.roundMatchNames}>{toArray(round.matches).slice(0, 2).map((match) => `${match.homeTeamName || match.externalHomeName || 'Time a definir'} × ${match.awayTeamName || match.externalAwayName || 'Time a definir'}`).join('  ·  ')}{toArray(round.matches).length > 2 ? `  +${toArray(round.matches).length - 2}` : ''}</Text></View><View style={styles.cardActions}><IconButton label="Editar rodada" icon="pencil-outline" onPress={onEdit} /><IconButton label="Excluir rodada" icon="delete-outline" danger onPress={onDelete} /></View></View>
-    {status.id === 1 && <View style={styles.liveSyncRow}><Text style={styles.liveSyncNote}>{lastSync ? `Última consulta · ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Placar ao vivo · ESPN'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Sincronizar placares ESPN da rodada ativa" disabled={syncing} onPress={onSync} style={[styles.liveSyncButton, syncing && styles.disabled]}>{syncing ? <ActivityIndicator size="small" color="#092447" /> : <MaterialDesignIcons name="sync" size={15} color="#092447" />}<Text style={styles.liveSyncButtonText}>{syncing ? 'Sincronizando…' : 'Sincronizar placares'}</Text></Pressable></View>}
+    {status.id === 1 && <View style={styles.liveSyncRow}><Text style={styles.liveSyncNote}>{lastSync ? `Última consulta · ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Consulta placares e artilheiros na ESPN'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Processar placares e artilheiros da rodada ativa pela ESPN" disabled={syncing} onPress={onSync} style={[styles.liveSyncButton, syncing && styles.disabled]}>{syncing ? <ActivityIndicator size="small" color="#092447" /> : <MaterialDesignIcons name="sync" size={15} color="#092447" />}<Text style={styles.liveSyncButtonText}>{syncing ? 'Processando…' : 'Processar placares + artilheiros'}</Text></Pressable></View>}
     <View style={styles.roundTournamentTags}>{tournaments.map((id) => { const tournament = TOURNAMENTS.find((item) => item.id === id); return <View key={id} style={styles.roundTag}><Text style={styles.roundTagText}>{tournament?.label || id}</Text></View>; })}</View>
   </View>;
 }
@@ -484,6 +737,8 @@ function FixtureResult({ fixture, onPress }) {
 }
 
 function SectionTitle({ icon, title, detail }) { return <View style={styles.sectionTitleRow}><View style={styles.sectionIcon}><MaterialDesignIcons name={icon} size={19} color="#B9F276" /></View><View style={styles.sectionTitleCopy}><Text style={styles.sectionTitle}>{title}</Text><Text style={styles.sectionDetail}>{detail}</Text></View></View>; }
+function FinalizeOption({ title, detail, selected, onPress, mandatory = false }) { return <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: mandatory }} disabled={mandatory} onPress={onPress} style={[styles.finalizeOption, selected && styles.finalizeOptionSelected, mandatory && styles.finalizeOptionMandatory]}><MaterialDesignIcons name={selected ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'} size={21} color={selected ? '#B9F276' : '#839BB4'} /><View style={styles.flex}><Text style={styles.finalizeItemTitle}>{title}</Text><Text style={styles.finalizeItemCopy}>{detail}</Text></View></Pressable>; }
+function FinalizeInfo({ icon, title, detail }) { return <View style={styles.finalizeInfo}><MaterialDesignIcons name={icon} size={18} color="#91A9C7" /><View style={styles.flex}><Text style={styles.finalizeItemTitle}>{title}</Text><Text style={styles.finalizeItemCopy}>{detail}</Text></View></View>; }
 function DateField({ label, value, onChangeText, time = false }) { return <View style={styles.formField}><Text style={styles.fieldLabel}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={time ? '20:00' : 'AAAA-MM-DD'} placeholderTextColor="#8399B2" style={styles.input} autoCapitalize="none" keyboardType={time ? 'numbers-and-punctuation' : 'numbers-and-punctuation'} maxLength={time ? 5 : 10} /></View>; }
 function Pill({ label, selected, onPress, icon }) { return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[styles.pill, selected && styles.pillSelected]}>{icon && <MaterialDesignIcons name={icon} size={14} color={selected ? '#092447' : '#AFC5DD'} />}<Text style={[styles.pillText, selected && styles.pillTextSelected]}>{label}</Text></Pressable>; }
 function PrimaryAction({ title, icon, onPress, disabled }) { return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.primaryAction, disabled && styles.disabled]}>{icon && <MaterialDesignIcons name={icon} size={17} color="#092447" />}<Text style={styles.primaryActionText}>{title}</Text></Pressable>; }
@@ -511,8 +766,7 @@ function validateRoundForm(form, rounds, editingKey, seasonStatus) {
 
 async function fetchScoreboard(league, day) {
   const date = day.replace(/-/g, '');
-  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app') ? window.location.origin : 'https://brdadepre.vercel.app');
-  const url = `${baseUrl}/api/espn?resource=scoreboard&league=${encodeURIComponent(league)}&dates=${date}&limit=200`;
+  const url = `${espnApiBaseUrl()}/api/espn?resource=scoreboard&league=${encodeURIComponent(league)}&dates=${date}&limit=200`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 9000);
   try {
@@ -527,6 +781,69 @@ async function fetchScoreboard(league, day) {
     if (!response.ok) throw new Error(payload?.error || `ESPN ${league} (${response.status})`);
     return payload.events || [];
   } finally { clearTimeout(timeout); }
+}
+
+async function fetchEspnPlayerStats(league, eventId) {
+  const url = `${espnApiBaseUrl()}/api/espn?resource=summary&league=${encodeURIComponent(league)}&event=${encodeURIComponent(eventId)}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    const text = await response.text();
+    let payload;
+    try { payload = JSON.parse(text); }
+    catch { throw new Error('A ESPN retornou um resumo em formato inválido.'); }
+    if (!response.ok) throw new Error(payload?.error || `ESPN (${response.status})`);
+    return playerStatsFromSummary(payload);
+  } finally { clearTimeout(timeout); }
+}
+
+function espnApiBaseUrl() {
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app')) return window.location.origin;
+  return 'https://brdadepre.vercel.app';
+}
+
+function playerStatsFromSummary(summary) {
+  const stats = {};
+  if (!Array.isArray(summary?.keyEvents)) throw new Error('O resumo da ESPN ainda não inclui os eventos de gol.');
+  const events = summary.keyEvents;
+  events.forEach((event) => {
+    const type = String(event?.type?.type || event?.type?.text || '').toLowerCase();
+    const text = String(event?.text || event?.description || '').toLowerCase();
+    if (!(event?.scoringPlay || type.includes('goal') || text.startsWith('goal!')) || /shoot.?out|penalty shootout/.test(text)) return;
+    const participants = (event.participants || []).filter((participant) => participant?.athlete?.id);
+    const scorer = participants[0]?.athlete;
+    if (!scorer) return;
+    const ownGoal = /own goal|goal against/.test(text) || /own goal/.test(type);
+    addAthleteMetric(stats, scorer, 'count', ownGoal ? -1 : 1);
+    if (!ownGoal && /assisted by/.test(text) && participants[1]?.athlete) addAthleteMetric(stats, participants[1].athlete, 'assists', 1);
+  });
+  return stats;
+}
+
+function addAthleteMetric(stats, athlete, field, amount) {
+  const id = String(athlete.id);
+  if (!stats[id]) stats[id] = { count: 0, assists: 0, athleteName: athlete.displayName || athlete.shortName || 'Jogador' };
+  stats[id][field] += amount;
+}
+
+function aggregatePlayerGoals(previous, nextByMatch, updatedAt) {
+  const managedIds = new Set();
+  const totals = {};
+  Object.values(nextByMatch || {}).forEach((matchStats) => {
+    Object.entries(matchStats || {}).forEach(([id, metric]) => {
+      managedIds.add(id);
+      if (!totals[id]) totals[id] = { count: 0, assists: 0, athleteName: metric.athleteName || 'Jogador' };
+      totals[id].count += Number(metric.count || 0);
+      totals[id].assists += Number(metric.assists || 0);
+      if (metric.athleteName) totals[id].athleteName = metric.athleteName;
+    });
+  });
+  Object.entries(previous || {}).forEach(([id, metric]) => { if (!managedIds.has(id)) totals[id] = { ...metric }; });
+  Object.values(totals).forEach((metric) => { metric.updatedAt = updatedAt; });
+  return totals;
 }
 
 function applyDefaultFixtureFilter(event, league) {
@@ -562,6 +879,7 @@ function applyDefaultFixtureFilter(event, league) {
 
 function getEspnStatusShort(status) {
   const name = String(status?.name || '').toUpperCase();
+  if (name.includes('CANCEL')) return 'CANC';
   if (status?.completed || name.includes('FINAL') || status?.state === 'post') return 'FT';
   if (name.includes('HALFTIME')) return 'HT';
   if (status?.state === 'in' || name.includes('IN_PROGRESS')) return 'LIVE';
@@ -611,7 +929,23 @@ function formatDateTime(value) { const time = toTimestamp(value); return Number.
 function earliestMatchLabel(matches) { const earliest = matches.map((match) => match.timestamp).filter(Boolean).sort((a, b) => toTimestamp(a) - toTimestamp(b))[0]; return earliest ? `Primeiro jogo: ${formatDateTime(earliest)} · horário de Manaus` : 'Defina data e horário dos jogos'; }
 function findExistingMatch(matches, next) { return toArray(matches).find((match) => next.apiFixtureId && String(match.apiFixtureId) === String(next.apiFixtureId) && match.apiLeagueCode === next.apiLeagueCode) || toArray(matches).find((match) => next.matchId && match.matchId === next.matchId) || toArray(matches).find((match) => match.homeTeam === next.homeTeam && match.awayTeam === next.awayTeam); }
 function parseScore(value) { if (value === undefined || value === null || value === '') return null; const score = Number(value); return Number.isFinite(score) ? score : null; }
+function nowTimestamp() { return Date.now(); }
+function normalizeFormulaTeams(value) { return (Array.isArray(value) ? value : Object.entries(value || {}).map(([id, team]) => ({ id, ...(team || {}) }))).filter(Boolean).map((team) => ({ id: String(team.id || ''), name: String(team.name || '') })).filter((team) => team.id && team.name); }
 function predictionCount(matches) { return toArray(matches).reduce((total, match) => total + Object.keys(match.predictions || {}).length + Object.keys(match.wildcardPredictions || {}).length, 0); }
+function isCompleteFinalResult(result) { return result?.homeScore !== null && result?.homeScore !== undefined && result?.homeScore !== '' && result?.awayScore !== null && result?.awayScore !== undefined && result?.awayScore !== '' && Number.isInteger(Number(result.homeScore)) && Number(result.homeScore) >= 0 && Number.isInteger(Number(result.awayScore)) && Number(result.awayScore) >= 0; }
+function normalizeSuperligaStages(value) { const values = Array.isArray(value) ? value : value ? [value] : []; return [...new Set(values.filter((stage) => ['regular', 'top8', 'secondary'].includes(stage)))]; }
+function normalizePhaseStatus(value) { if (value === 1 || value === true) return 'active'; if (value === 2) return 'complete'; return String(value || 'pending').toLowerCase(); }
+function superligaStageLabel(stage) { return ({ regular: 'Fase geral', top8: 'Liga do Top 8', secondary: 'X-Salada' })[stage] || stage; }
+function readIds(value) { if (Array.isArray(value)) return value.map((entry) => typeof entry === 'string' ? entry : entry?.uid || entry?.playerId || entry?.userId).filter(Boolean); return Object.entries(value || {}).filter(([, enabled]) => enabled !== false && enabled !== null).map(([uid]) => uid); }
+function normalizeStandings(raw, participantIds) {
+  const rows = (Array.isArray(raw) ? raw.map((entry, index) => ({ ...(entry || {}), uid: entry?.uid || entry?.playerId || entry?.userId || String(index) })) : Object.entries(raw || {}).map(([uid, entry]) => ({ ...(entry || {}), uid: entry?.uid || entry?.playerId || entry?.userId || uid }))).filter((entry) => participantIds.includes(entry.uid));
+  const byUid = new Map(rows.map((entry) => [entry.uid, entry]));
+  participantIds.forEach((uid) => { if (!byUid.has(uid)) byUid.set(uid, { uid, earnedPoints: 0, lastRoundPoints: 0, previousPosition: 9999, position: 9999 }); });
+  return [...byUid.values()];
+}
+function numericPoints(entry) { return Number(entry?.earnedPoints ?? entry?.pointsEarned ?? entry?.points ?? entry?.totalPoints ?? entry?.pts ?? 0) || 0; }
+function includesStartingBonus(entry) { return entry?.bonusIncluded === true || entry?.pointsIncludeBonus === true; }
+function isValidSignedPoints(value) { return value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)); }
 function confirmAsync(title, message) { return new Promise((resolve) => Alert.alert(title, message, [{ text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) }, { text: 'Continuar', style: 'destructive', onPress: () => resolve(true) }], { cancelable: true, onDismiss: () => resolve(false) })); }
 async function createRoundBackup(key, data, reason) { const backup = push(ref(database, `backups/seasons/${SEASON}/rounds/${key}`)); await set(backup, { reason, createdAt: Date.now(), data }); }
 
@@ -740,6 +1074,16 @@ const styles = StyleSheet.create({
   cancelButton: { minWidth: 88, minHeight: 43, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#3A5874', backgroundColor: '#102844' },
   cancelText: { color: '#C7D8E7', fontSize: 10, fontWeight: '900' },
   modalShade: { flex: 1, padding: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(2,9,23,.75)' },
+  finalizeModal: { width: '100%', maxWidth: 520, maxHeight: '88%', padding: 17, gap: 9, borderRadius: 16, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#0B2140' },
+  finalizeOptionsList: { flexShrink: 1 },
+  modalTitleCopy: { flex: 1 },
+  finalizeSummary: { minHeight: 58, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 10, borderWidth: 1, borderColor: '#426552', backgroundColor: '#15372F' },
+  finalizeOption: { minHeight: 62, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 10, borderWidth: 1, borderColor: '#29496B', backgroundColor: '#102844' },
+  finalizeOptionSelected: { borderColor: '#55754D', backgroundColor: '#12332E' },
+  finalizeOptionMandatory: { opacity: 1 },
+  finalizeInfo: { minHeight: 54, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 9, borderBottomWidth: 1, borderBottomColor: 'rgba(153,182,211,.12)' },
+  finalizeItemTitle: { color: '#E4EDF6', fontSize: 10, fontWeight: '900' },
+  finalizeItemCopy: { color: '#A5B9CC', fontSize: 8, lineHeight: 12, marginTop: 3 },
   teamModal: { width: '100%', maxWidth: 470, maxHeight: '80%', padding: 15, borderRadius: 16, borderWidth: 1, borderColor: '#36536F', backgroundColor: '#0B2140' },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   modalTitle: { color: '#F1F5FA', fontSize: 15, fontWeight: '900' },

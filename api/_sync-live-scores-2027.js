@@ -3,7 +3,7 @@ import { db } from './_shared.js';
 const ROUND_PATH = 'seasons/2027/rounds';
 const ESPN_BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const LIVE_WINDOW_BEFORE_KICKOFF_MS = 30 * 60 * 1000;
-const LIVE_WINDOW_AFTER_KICKOFF_MS = 6 * 60 * 60 * 1000;
+const LIVE_WINDOW_AFTER_KICKOFF_MS = 24 * 60 * 60 * 1000;
 
 export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
   const roundsSnapshot = await db.ref(ROUND_PATH).once('value');
@@ -19,11 +19,12 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
   const now = Date.now();
   const targets = [];
   const changedMatches = new Set();
-  const result = { rounds: activeRounds.length, checked: 0, updated: 0, finalized: 0, review: 0, skipped: 0 };
+  const result = { rounds: activeRounds.length, checked: 0, updated: 0, finalized: 0, review: 0, playerStatsUpdated: 0, skipped: 0 };
 
   activeRounds.forEach(({ key, data }) => {
     asEntries(data.matches).forEach(([matchKey, match]) => {
-      if (match?.apiProvider !== 'espn' || !match.apiFixtureId || !match.apiLeagueCode || match.finalResult) {
+      const pendingPlayerStats = !match?.playerGoalSynced || ['LIVE', 'HT'].includes(match?.liveStatus);
+      if (match?.apiProvider !== 'espn' || !match.apiFixtureId || !match.apiLeagueCode || (match.finalResult && !pendingPlayerStats)) {
         result.skipped++;
         return;
       }
@@ -58,6 +59,10 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
   });
 
   const updates = {};
+  const summaryTargets = [];
+  const statusByRound = new Map(activeRounds.map(({ key, data }) => [key, Object.fromEntries(asEntries(data.matches).map(([matchKey, match]) => [matchKey, match?.liveStatus || 'NS']))]));
+  const syncedByRound = new Map(activeRounds.map(({ key, data }) => [key, Object.fromEntries(asEntries(data.matches).map(([matchKey, match]) => [matchKey, match?.playerGoalSynced === true]))]));
+  const scoreDataByRound = new Map(activeRounds.map(({ key, data }) => [key, { previous: data.playerGoals || {}, previousByMatch: data.playerGoalsByMatch || {}, nextByMatch: { ...(data.playerGoalsByMatch || {}) } }]));
   scoreboardResults.forEach(({ group, events, error }) => {
     if (error) return;
     const eventsById = new Map(events.map((event) => [String(event.id), event]));
@@ -74,14 +79,20 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
       const awayScore = parseScore(away.score);
       const matchPath = `${ROUND_PATH}/${activeKey}/matches/${matchKey}`;
       let changed = false;
+      statusByRound.get(activeKey)[matchKey] = liveStatus;
 
       if (match.liveStatus !== liveStatus) { updates[`${matchPath}/liveStatus`] = liveStatus; changed = true; }
       if (match.elapsed !== (event.status?.period ?? null) && event.status?.period !== undefined) { updates[`${matchPath}/elapsed`] = event.status.period; changed = true; }
+      const liveClock = String(event.status?.displayClock || event.status?.clock || '');
+      if (match.liveClock !== liveClock) { updates[`${matchPath}/liveClock`] = liveClock || null; changed = true; }
       if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
         updates[`${matchPath}/liveScore`] = { home: homeScore, away: awayScore };
         changed = true;
       }
       updates[`${matchPath}/lastScoreSyncAt`] = now;
+      if (['LIVE', 'HT', 'FT'].includes(liveStatus) && (!match.playerGoalSynced || ['LIVE', 'HT'].includes(liveStatus))) {
+        summaryTargets.push({ roundKey: activeKey, matchKey, match, league: group.league, eventId: String(event.id), liveStatus });
+      }
 
       if (liveStatus === 'FT' && !(match.finalResult && match.finalResult.homeScore !== undefined && match.finalResult.awayScore !== undefined)) {
         if (requiresManualReview(event)) {
@@ -105,11 +116,53 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
     });
   });
 
+  const summaries = await mapConcurrent(summaryTargets, 6, async (target) => {
+    try {
+      const summary = await fetchSummary(target.league, target.eventId);
+      return { target, stats: playerStatsFromSummary(summary), error: null };
+    } catch (error) {
+      console.error(`[LiveScores2027] ESPN resumo ${target.league}/${target.eventId}:`, error?.message || error);
+      return { target, stats: null, error };
+    }
+  });
+
+  summaries.forEach(({ target, stats, error }) => {
+    if (error || !stats) return;
+    const { roundKey: activeKey, matchKey, liveStatus } = target;
+    const roundPath = `${ROUND_PATH}/${activeKey}`;
+    const matchPath = `${roundPath}/matches/${matchKey}`;
+    const roundStats = scoreDataByRound.get(activeKey);
+    roundStats.nextByMatch[matchKey] = stats;
+    const serialized = Object.keys(stats).length ? stats : null;
+    updates[`${roundPath}/playerGoalsByMatch/${matchKey}`] = serialized;
+    updates[`${matchPath}/playerGoalSyncAt`] = now;
+    if (liveStatus === 'FT') {
+      updates[`${matchPath}/playerGoalSynced`] = true;
+      syncedByRound.get(activeKey)[matchKey] = true;
+    }
+    result.playerStatsUpdated++;
+  });
+
+  for (const { key, data } of activeRounds) {
+    const roundPath = `${ROUND_PATH}/${key}`;
+    const roundStats = scoreDataByRound.get(key);
+    if (summaries.some(({ target, error }) => target.roundKey === key && !error)) {
+      const aggregate = aggregatePlayerGoals(roundStats.previous, roundStats.nextByMatch, now);
+      updates[`${roundPath}/playerGoals`] = Object.keys(aggregate).length ? aggregate : null;
+    }
+    const espnMatches = asEntries(data.matches).filter(([, match]) => match?.apiProvider === 'espn' && match.apiFixtureId);
+    const complete = espnMatches.length > 0 && espnMatches.every(([matchKey]) => {
+      const status = statusByRound.get(key)[matchKey];
+      return status === 'CANC' || status === 'PST' || (status === 'FT' && syncedByRound.get(key)[matchKey] === true);
+    });
+    if (data.playerGoalSyncComplete !== complete) updates[`${roundPath}/playerGoalSyncComplete`] = complete;
+  }
+
   result.updated = changedMatches.size;
 
   if (!dryRun && Object.keys(updates).length) {
     activeRounds.forEach(({ key }) => {
-      if (targets.some((target) => target.roundKey === key)) updates[`${ROUND_PATH}/${key}/lastScoreSyncAt`] = now;
+      if (targets.some((target) => target.roundKey === key) || summaries.some(({ target }) => target.roundKey === key)) updates[`${ROUND_PATH}/${key}/lastScoreSyncAt`] = now;
     });
     await db.ref().update(updates);
   }
@@ -173,6 +226,59 @@ async function fetchScoreboard(league, date) {
     const payload = await response.json();
     return payload.events || [];
   } finally { clearTimeout(timeout); }
+}
+
+async function fetchSummary(league, eventId) {
+  const url = new URL(`${ESPN_BASE}/${encodeURIComponent(league)}/summary`);
+  url.searchParams.set('event', eventId);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally { clearTimeout(timeout); }
+}
+
+function playerStatsFromSummary(summary) {
+  const stats = {};
+  if (!Array.isArray(summary?.keyEvents)) throw new Error('Resumo ESPN sem eventos de gol.');
+  const events = summary.keyEvents;
+  events.forEach((event) => {
+    const type = String(event?.type?.type || event?.type?.text || '').toLowerCase();
+    const text = String(event?.text || event?.description || '').toLowerCase();
+    if (!(event?.scoringPlay || type.includes('goal') || text.startsWith('goal!')) || /shoot.?out|penalty shootout/.test(text)) return;
+    const participants = (event.participants || []).filter((participant) => participant?.athlete?.id);
+    const scorer = participants[0]?.athlete;
+    if (!scorer) return;
+    const ownGoal = /own goal|goal against/.test(text) || /own goal/.test(type);
+    addAthleteMetric(stats, scorer, 'count', ownGoal ? -1 : 1);
+    if (!ownGoal && /assisted by/.test(text) && participants[1]?.athlete) addAthleteMetric(stats, participants[1].athlete, 'assists', 1);
+  });
+  return stats;
+}
+
+function addAthleteMetric(stats, athlete, field, amount) {
+  const id = String(athlete.id);
+  if (!stats[id]) stats[id] = { count: 0, assists: 0, athleteName: athlete.displayName || athlete.shortName || 'Jogador' };
+  stats[id][field] += amount;
+}
+
+function aggregatePlayerGoals(previous, nextByMatch, updatedAt) {
+  const managedIds = new Set();
+  const totals = {};
+  Object.values(nextByMatch || {}).forEach((matchStats) => {
+    Object.entries(matchStats || {}).forEach(([id, metric]) => {
+      managedIds.add(id);
+      if (!totals[id]) totals[id] = { count: 0, assists: 0, athleteName: metric.athleteName || 'Jogador' };
+      totals[id].count += Number(metric.count || 0);
+      totals[id].assists += Number(metric.assists || 0);
+      if (metric.athleteName) totals[id].athleteName = metric.athleteName;
+    });
+  });
+  Object.entries(previous || {}).forEach(([id, metric]) => { if (!managedIds.has(id)) totals[id] = { ...metric }; });
+  Object.values(totals).forEach((metric) => { metric.updatedAt = updatedAt; });
+  return totals;
 }
 
 async function mapConcurrent(values, limit, mapper) {

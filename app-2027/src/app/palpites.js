@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
 import { database, equalTo, onValue, orderByChild, query, ref, update } from '../services/firebaseDatabase';
+import { calculateArtilheiroBreakdown, calculateUserRoundScore } from '../utils/restaUm';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
@@ -20,9 +21,12 @@ export default function PalpitesScreen() {
   const router = useRouter();
   const [uid, setUid] = useState(null);
   const [round, setRound] = useState(null);
+  const [supercopa, setSupercopa] = useState(null);
   const [seasonStatus, setSeasonStatus] = useState(null);
   const [teams, setTeams] = useState({});
   const [users, setUsers] = useState({});
+  const [memberships, setMemberships] = useState({});
+  const [membershipsLoaded, setMembershipsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(0);
   const [draft, setDraft] = useState({});
@@ -35,6 +39,7 @@ export default function PalpitesScreen() {
   const [strategy, setStrategy] = useState('artilheiro');
   const [saving, setSaving] = useState(false);
   const [predictionsMatch, setPredictionsMatch] = useState(null);
+  const [statusTableOpen, setStatusTableOpen] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
   const initializedRound = useRef('');
   const nowRef = useRef(now);
@@ -55,6 +60,7 @@ export default function PalpitesScreen() {
       setUid(user.uid);
       setLoading(true);
       stops.push(onValue(ref(database, 'seasons/2027/status'), (snap) => setSeasonStatus(snap.val()), () => {}));
+      stops.push(onValue(ref(database, 'tournaments/supercopa/2027'), (snap) => setSupercopa(snap.val() || {}), () => setSupercopa(null)));
       stops.push(onValue(query(ref(database, 'seasons/2027/rounds'), orderByChild('status'), equalTo(1)), (snap) => {
         const active = Object.entries(snap.val() || {}).map(([key, value]) => ({ ...value, key }))
           .sort((a, b) => toManausTimestamp(b.finishTimestamp) - toManausTimestamp(a.finishTimestamp))[0] || null;
@@ -100,6 +106,7 @@ export default function PalpitesScreen() {
       }, () => { setRound(null); setLoading(false); }));
       stops.push(onValue(ref(database, 'teams'), (snap) => setTeams(snap.val() || {})));
       stops.push(onValue(ref(database, 'users'), (snap) => setUsers(snap.val() || {})));
+      stops.push(onValue(ref(database, 'seasons/2027/members'), (snap) => { setMemberships(snap.val() || {}); setMembershipsLoaded(true); }, () => setMembershipsLoaded(true)));
     });
     return () => { stopAuth(); stops.forEach((stop) => stop()); };
   }, [router]);
@@ -107,6 +114,10 @@ export default function PalpitesScreen() {
   const currentRound = normalizeSeasonStatus(seasonStatus) === 'em_andamento' ? round : null;
   const seasonStatusLabel = readableSeasonStatus(seasonStatus);
   const matches = useMemo(() => toArray(currentRound?.matches), [currentRound]);
+  const playerRows = useMemo(() => Object.entries(users)
+    .filter(([playerId]) => memberships[playerId]?.eligible === true)
+    .map(([playerId, profile]) => ({ playerId, profile: profile || {}, name: profile?.name || profile?.customTeamName || 'Jogador' }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')), [users, memberships]);
   const validMatchCount = matches.filter(Boolean).length;
   const deadlines = useMemo(() => matches.map((match) => getMatchDeadline(match, currentRound)), [matches, currentRound]);
   const startAt = useMemo(() => {
@@ -114,10 +125,13 @@ export default function PalpitesScreen() {
     return valid.length ? Math.min(...valid) : toManausTimestamp(currentRound?.finishTimestamp);
   }, [deadlines, currentRound]);
   const started = Boolean(startAt && now >= startAt);
+  const supercopaDuel = useMemo(() => findSupercopaDuel(supercopa, currentRound?.key, uid), [supercopa, currentRound?.key, uid]);
   const editableCount = matches.filter((match) => !isLocked(match, currentRound, now)).length;
   const nextDeadline = deadlines.filter((deadline, index) => deadline > now && !hasResult(matches[index])).sort((a, b) => a - b)[0];
   const roundNumber = getRoundNumber(currentRound);
   const roundLabel = currentRound ? cleanRoundName(currentRound.name || currentRound.label) || (roundNumber ? `Rodada ${roundNumber}` : 'Rodada atual') : '';
+  const roundPoints = currentRound && uid ? calculateUserRoundScore(currentRound, uid) : 0;
+  const finishedMatches = matches.filter(hasResult).length;
   const setScore = useCallback((index, side, value) => setDraft((previous) => ({
     ...previous,
     [index]: { ...(previous[index] || { home: '', away: '' }), [side]: value.replace(/[^0-9]/g, '').slice(0, 2) },
@@ -243,14 +257,20 @@ export default function PalpitesScreen() {
           <View style={styles.seasonStatusBar}><Text style={styles.seasonStatusLabel}>TEMPORADA 2027</Text><Text style={styles.seasonStatusValue}>{seasonStatusLabel}</Text></View>
 
           {!currentRound ? <View style={styles.empty}><MaterialDesignIcons name="calendar-blank-outline" size={38} color="#A6ED6A" /><Text style={styles.emptyTitle}>{normalizeSeasonStatus(seasonStatus) === 'em_andamento' ? 'Nenhuma rodada ativa' : `Temporada ${seasonStatusLabel}`}</Text><Text style={styles.emptyCopy}>{normalizeSeasonStatus(seasonStatus) === 'em_andamento' ? 'Assim que uma rodada for colocada em andamento, os jogos aparecem aqui para você palpitar.' : 'Os palpites ficam disponíveis quando a temporada estiver em andamento e houver uma rodada ativa.'}</Text><Pressable onPress={() => router.replace('/')} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>VOLTAR AO INÍCIO</Text></Pressable></View> : <>
+            <View accessibilityLabel={`Sua pontuação na rodada: ${roundPoints} pontos`} style={styles.roundPointsBar}>
+              <View style={styles.roundPointsIcon}><MaterialDesignIcons name="chart-box-outline" size={20} color="#B9F276" /></View>
+              <View style={styles.roundPointsCopy}><Text style={styles.roundPointsLabel}>SUA PONTUAÇÃO NA RODADA</Text><Text style={styles.roundPointsDetail}>{finishedMatches ? `${finishedMatches} de ${validMatchCount} jogos apurados` : 'Aguardando os primeiros resultados'}</Text></View>
+              <Text style={[styles.roundPointsValue, roundPoints < 0 && styles.roundPointsNegative]}>{roundPoints > 0 ? '+' : ''}{roundPoints}<Text style={styles.roundPointsUnit}> pts</Text></Text>
+            </View>
             <View style={[styles.clockPanel, started && styles.clockPanelLive]}>
               <View style={styles.clockCopy}><View style={styles.liveDot} /><Text style={styles.clockStatus}>{started ? 'RODADA EM ANDAMENTO' : nextDeadline ? 'PALPITES ABERTOS' : 'PRAZO ENCERRADO'}</Text><Text style={styles.clockRound}>{roundLabel}</Text></View>
               <View style={styles.clockDivider} />
               <View style={styles.clockTimeWrap}><Text style={styles.clockHint}>{started ? nextDeadline ? 'PRÓXIMO JOGO FECHA EM' : 'TODOS OS PRAZOS FECHADOS' : nextDeadline ? 'PRIMEIRO JOGO COMEÇA EM' : 'SEM PRAZO ATIVO'}</Text><Text style={styles.clockTime}>{nextDeadline ? formatCountdown(nextDeadline - now) : started ? 'FECHADO' : '—'}</Text></View>
             </View>
             {started && nextDeadline && <Text style={styles.liveDeadlineNote}>A rodada já começou. Os jogos que ainda não iniciaram continuam recebendo palpites até o horário de cada partida.</Text>}
+            {supercopaDuel && <SupercopaConfrontationCard duel={supercopaDuel} round={currentRound} matches={matches} teams={teams} users={users} started={started} />}
 
-            <View style={styles.sectionHeader}><View><Text style={styles.sectionTitle}>A RODADA</Text><Text style={styles.sectionSub}>{validMatchCount} jogos · cada partida fecha no próprio horário · só tempo regulamentar</Text></View><MaterialDesignIcons name="soccer" size={24} color="#A6ED6A" /></View>
+            <View style={styles.roundSectionHead}><View style={styles.roundSectionCopy}><Text style={styles.sectionTitle}>A RODADA</Text><Text style={styles.sectionSub}>{validMatchCount} jogos · cada partida fecha no próprio horário · só tempo regulamentar</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Abrir palpites da turma" onPress={() => setStatusTableOpen(true)} style={({ pressed }) => [styles.statusTableTrigger, pressed && styles.pressed]}><MaterialDesignIcons name="table-eye" size={17} color="#D9F3B0" /><Text style={styles.statusTableTriggerText}>PALPITES</Text></Pressable></View>
             {matches.map((match, index) => match ? <MatchCard key={`${currentRound.key}-${index}`} index={index} match={match} teams={teams} round={currentRound} locked={isLocked(match, currentRound, now)} uid={uid} draft={draft[index] || EMPTY_SCORE} wildDraft={wildDraft[index]} isStar={starMatch === index} isWildcard={wildMatch === index} roundStarted={started}
               onScore={setScore} onStar={toggleStar} onWildcard={toggleWildcard} onWildcardScore={setWildcardScore} onView={setPredictionsMatch} /> : null)}
 
@@ -262,7 +282,8 @@ export default function PalpitesScreen() {
             </View>
             <View style={styles.ruleBanner}><MaterialDesignIcons name="information-outline" size={18} color="#FFD875" /><Text style={styles.ruleCopy}>Estrela e Coringa precisam ser partidas diferentes. As escolhas travam quando a rodada começa.</Text></View>
 
-            <StrikerSection teams={eligibleTeams} selectedTeams={selectedTeams} onChooseTeam={chooseTeamForSlot} selected={selectedAthletes} onAssign={assignAthlete} captainId={captainId} onCaptain={setCaptainId} strategy={strategy} onStrategy={setStrategy} round={currentRound} now={now} started={started} />
+            <StrikerSection uid={uid} teams={eligibleTeams} selectedTeams={selectedTeams} onChooseTeam={chooseTeamForSlot} selected={selectedAthletes} onAssign={assignAthlete} captainId={captainId} onCaptain={setCaptainId} strategy={strategy} onStrategy={setStrategy} round={currentRound} now={now} started={started} />
+            {supercopaDuel && started && <SupercopaStrikerMirror duel={supercopaDuel} round={currentRound} users={users} />}
 
             <View style={styles.bottomSpace} />
           </>}
@@ -281,6 +302,30 @@ export default function PalpitesScreen() {
           {!started ? <Text style={styles.hiddenPredictions}>Os palpites dos demais aparecem quando a rodada começar.</Text> : <ScrollView style={styles.modalList}>{Object.entries(matches[predictionsMatch]?.predictions || {}).map(([playerId, prediction]) => <View key={playerId} style={styles.predictionLine}><Text style={styles.predictionName}>{users[playerId]?.customTeamName || users[playerId]?.name || 'Jogador'}</Text><Text style={styles.predictionScore}>{prediction.homeScore} × {prediction.awayScore}</Text></View>)}</ScrollView>}
         </View></View>
       </Modal>
+
+      <Modal visible={statusTableOpen} transparent animationType="slide" onRequestClose={() => setStatusTableOpen(false)}>
+        <View style={styles.statusTableBackdrop}><View style={styles.statusTableModal}>
+          <View style={styles.statusTableModalHead}><View style={styles.flex}><Text style={styles.statusTableTitle}>Palpites da turma</Text><Text style={styles.statusTableSubtitle}>{roundLabel} · jogadores aptos na Superliga 2027 · deslize para ver todos os jogos</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Fechar tabela de palpites" onPress={() => setStatusTableOpen(false)} style={styles.modalClose}><MaterialDesignIcons name="close" size={20} color="#E8F0FA" /></Pressable></View>
+          <Text style={styles.statusTablePrivacy}>{started ? 'Os palpites estão liberados para todos.' : 'Até o início da rodada, placares e artilheiros ficam ocultos; a tabela mostra apenas quem registrou cada escolha.'}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled directionalLockEnabled contentContainerStyle={styles.predictionTableScroll}>
+            <View>
+              <View style={styles.predictionTableRow}>
+                <View style={[styles.predictionTablePlayerCell, styles.predictionTableHeaderCell]}><Text style={styles.predictionTableHeaderText}>JOGADOR</Text></View>
+                {matches.map((match, index) => <PredictionMatchHeader key={`header-${index}`} match={match} teams={teams} />)}
+                <View style={[styles.predictionTableStrikerCell, styles.predictionTableHeaderCell]}><Text style={styles.predictionTableHeaderText}>ARTILHEIROS</Text></View>
+              </View>
+              <ScrollView style={styles.predictionTableBody} nestedScrollEnabled showsVerticalScrollIndicator>
+                {playerRows.length ? playerRows.map(({ playerId, profile, name }) => <View key={playerId} style={styles.predictionTableRow}>
+                  <View style={styles.predictionTablePlayerCell}><Text numberOfLines={2} style={styles.predictionTablePlayerName}>{name}</Text>{profile.customTeamName && profile.customTeamName !== name && <Text numberOfLines={1} style={styles.predictionTablePlayerTeam}>{profile.customTeamName}</Text>}</View>
+                  {matches.map((match, index) => <PredictionMatchCell key={`${playerId}-${index}`} match={match} playerId={playerId} started={started} />)}
+                  <PredictionStrikerCell choice={currentRound.starPlayers?.[playerId]} started={started} />
+                </View>) : <Text style={styles.statusTableEmpty}>{membershipsLoaded ? 'Nenhum jogador apto na Superliga 2027.' : 'Carregando jogadores aptos…'}</Text>}
+              </ScrollView>
+            </View>
+          </ScrollView>
+          <View style={styles.statusTableLegend}><View style={styles.statusLegendItem}><MaterialDesignIcons name="soccer" size={15} color="#B9F276" /><Text style={styles.statusLegendText}>{started ? 'Palpite registrado' : 'Já palpitou'}</Text></View><View style={styles.statusLegendItem}><MaterialDesignIcons name="help-circle-outline" size={16} color="#8DA5BF" /><Text style={styles.statusLegendText}>Sem palpite</Text></View><View style={styles.statusLegendItem}><MaterialDesignIcons name="star" size={14} color="#F4D36D" /><Text style={styles.statusLegendText}>Estrela · 2×</Text></View>{started && <View style={styles.statusLegendItem}><MaterialDesignIcons name="cards-playing" size={14} color="#9FE4F1" /><Text style={styles.statusLegendText}>Coringa</Text></View>}</View>
+        </View></View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -289,21 +334,34 @@ const MatchCard = memo(function MatchCard({ index, match, teams, round, locked, 
   const home = { ...(teams[match.homeTeam] || {}), name: match.homeTeamName || match.externalHomeName || teams[match.homeTeam]?.name, image: match.homeTeamImage || teams[match.homeTeam]?.image };
   const away = { ...(teams[match.awayTeam] || {}), name: match.awayTeamName || match.externalAwayName || teams[match.awayTeam]?.name, image: match.awayTeamImage || teams[match.awayTeam]?.image };
   const result = hasResult(match);
+  const live = ['LIVE', 'HT'].includes(match.liveStatus) && !result;
+  const finished = result || match.liveStatus === 'FT';
+  const matchState = getMatchState(match, result);
+  const currentScore = result ? match.finalResult : live && hasLiveScore(match.liveScore) ? match.liveScore : null;
   const saved = match.predictions?.[uid] || {};
   const wildPrediction = { ...(wildDraft || {}), ...(match.wildcardPredictions?.[uid] || {}) };
   const deadline = getMatchDeadline(match, round);
   const hasRegularGuess = hasPrediction(saved);
   const hasWildcardGuess = hasPrediction(wildPrediction);
-  const regularPoints = result && hasRegularGuess ? scorePrediction(match.finalResult, saved, saved.isStarMatch ?? isStar) : null;
+  const regularPoints = result && hasRegularGuess ? scorePrediction(match.finalResult, saved, isStarPrediction(saved) || isStar) : null;
   const wildcardPoints = result && hasWildcardGuess ? scorePrediction(match.finalResult, wildPrediction, false) : null;
-  const wildcardUsed = isWildcard && wildcardPoints !== null && (regularPoints === null || wildcardPoints > regularPoints);
-  return <View style={[styles.matchCard, isStar && styles.matchStar, isWildcard && styles.matchWildcard, locked && styles.matchLocked]}>
-    <View style={styles.matchMeta}><Text style={styles.matchTime}>{deadline ? new Date(deadline).toLocaleString('pt-BR', { timeZone: 'America/Manaus', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'HORÁRIO A CONFIRMAR'}</Text><View style={styles.tags}>{isStar && <Text style={styles.starTag}>ESTRELA · 2×</Text>}{isWildcard && <Text style={styles.wildTag}>CORINGA</Text>}{locked && !result && <MaterialDesignIcons name="lock" size={14} color="#97AFC8" />}</View></View>
+  const wildcardUsed = hasWildcardGuess && wildcardPoints !== null && (regularPoints === null || wildcardPoints > regularPoints);
+  const liveResult = hasLiveScore(match.liveScore) ? { homeScore: match.liveScore.home, awayScore: match.liveScore.away } : null;
+  const liveRegularPoints = live && hasRegularGuess && liveResult ? scorePrediction(liveResult, saved, isStarPrediction(saved) || isStar) : null;
+  const liveWildcardPoints = live && hasWildcardGuess && liveResult ? scorePrediction(liveResult, wildPrediction, false) : null;
+  const livePointOptions = [liveRegularPoints, liveWildcardPoints].filter(Number.isFinite);
+  const livePoints = livePointOptions.length ? Math.max(...livePointOptions) : null;
+  const currentPoints = result ? (wildcardUsed ? wildcardPoints : regularPoints) : live ? livePoints : null;
+  const scoreTone = result && currentPoints !== null ? currentPoints >= 3 ? 'exact' : currentPoints > 0 ? 'partial' : currentPoints < 0 ? 'negative' : null : null;
+  const liveWildcardUsed = liveWildcardPoints !== null && (liveRegularPoints === null || liveWildcardPoints > liveRegularPoints);
+  return <View style={[styles.matchCard, isStar && styles.matchStar, isWildcard && styles.matchWildcard, locked && styles.matchLocked, scoreTone === 'exact' && styles.matchScoreExact, scoreTone === 'partial' && styles.matchScorePartial, scoreTone === 'negative' && styles.matchScoreNegative]}>
+    <View style={styles.matchMeta}><View style={styles.matchMetaInfo}><Text style={styles.matchTime}>{deadline ? new Date(deadline).toLocaleString('pt-BR', { timeZone: 'America/Manaus', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'HORÁRIO A CONFIRMAR'}</Text>{matchState && <View style={[styles.matchStateTag, matchState.kind === 'live' && styles.matchStateLive, matchState.kind === 'break' && styles.matchStateBreak, matchState.kind === 'finished' && styles.matchStateFinished]}><MaterialDesignIcons name={matchState.kind === 'finished' ? 'flag-checkered' : matchState.kind === 'break' ? 'pause-circle-outline' : 'circle'} size={matchState.kind === 'live' ? 8 : 12} color={matchState.kind === 'finished' ? '#D4E0EC' : matchState.kind === 'break' ? '#F2D27B' : '#A6F16A'} /><Text style={[styles.matchStateText, matchState.kind === 'live' && styles.matchStateTextLive, matchState.kind === 'break' && styles.matchStateTextBreak, matchState.kind === 'finished' && styles.matchStateTextFinished]}>{matchState.label}</Text></View>}</View><View style={styles.tags}>{isStar && <Text style={styles.starTag}>ESTRELA · 2×</Text>}{isWildcard && <Text style={styles.wildTag}>CORINGA</Text>}{locked && !result && !live && <MaterialDesignIcons name="lock" size={14} color="#97AFC8" />}</View></View>
     <View style={styles.matchTeams}>
       <TeamLogo team={home} /><View style={styles.teamLabel}><Text numberOfLines={2} style={styles.teamText}>{home.name || 'Mandante'}</Text><Text style={styles.sideLabel}>CASA</Text></View>
-      <View style={styles.centerScore}>{result ? <Text style={styles.finalScore}>{match.finalResult.homeScore} : {match.finalResult.awayScore}</Text> : <Text style={styles.vs}>×</Text>}</View>
+      <View style={styles.centerScore}>{currentScore ? <Text style={[styles.finalScore, live && styles.liveMatchScore]}>{currentScore.homeScore ?? currentScore.home} : {currentScore.awayScore ?? currentScore.away}</Text> : finished ? <Text style={styles.reviewScore}>{match.needsManualReview ? 'PLACAR EM REVISÃO' : 'PLACAR PENDENTE'}</Text> : <Text style={styles.vs}>×</Text>}</View>
       <View style={[styles.teamLabel, styles.awayLabel]}><Text numberOfLines={2} style={[styles.teamText, styles.textRight]}>{away.name || 'Visitante'}</Text><Text style={[styles.sideLabel, styles.textRight]}>FORA</Text></View><TeamLogo team={away} />
     </View>
+    {live && (hasRegularGuess || hasWildcardGuess) && livePoints !== null && <View style={styles.livePointsStrip}><MaterialDesignIcons name="chart-timeline-variant" size={14} color="#B9F276" /><Text style={styles.livePointsCopy}>SE TERMINASSE AGORA</Text><Text style={[styles.livePointsValue, livePoints < 0 && styles.negativePoints]}>{livePoints > 0 ? '+' : ''}{livePoints} pts</Text>{liveWildcardUsed && <Text style={styles.liveWildcardUsed}>CORINGA</Text>}</View>}
     {result ? <View style={styles.resultStats}>
       {hasRegularGuess && <PredictionResultRow icon={isStar || saved.isStarMatch ? 'star' : null} label={isWildcard ? 'PALPITE PRINCIPAL' : isStar || saved.isStarMatch ? 'ESTRELA · 2×' : 'SEU PALPITE'} prediction={saved} points={regularPoints} used={isWildcard && regularPoints !== null && (wildcardPoints === null || !wildcardUsed)} />}
       {isWildcard && hasWildcardGuess && <PredictionResultRow icon="cards-playing" label="SEGUNDO PALPITE · CORINGA" prediction={wildPrediction} points={wildcardPoints} used={wildcardUsed} />}
@@ -319,6 +377,61 @@ const MatchCard = memo(function MatchCard({ index, match, teams, round, locked, 
     </>}
   </View>;
 });
+
+function PredictionMatchHeader({ match, teams }) {
+  const home = matchSide(match, teams, true);
+  const away = matchSide(match, teams, false);
+  return <View style={[styles.predictionTableMatchCell, styles.predictionTableHeaderCell]}>
+    <View style={styles.predictionTableCrews}><TeamLogo team={home} size={23} /><Text style={styles.predictionTableVersus}>×</Text><TeamLogo team={away} size={23} /></View>
+    <Text numberOfLines={1} style={styles.predictionTableMatchNames}>{teamTableName(home, teams)} × {teamTableName(away, teams)}</Text>
+  </View>;
+}
+
+function PredictionMatchCell({ match, playerId, started }) {
+  const prediction = match?.predictions?.[playerId];
+  const wildcard = match?.wildcardPredictions?.[playerId];
+  const hasMain = hasPrediction(prediction);
+  const hasWild = hasPrediction(wildcard);
+  if (!started) return <View style={styles.predictionTableMatchCell}>
+    {hasMain || hasWild ? <View style={styles.predictionStatus}><MaterialDesignIcons name="soccer" size={16} color="#B9F276" /><Text style={styles.predictionStatusText}>FEITO</Text>{hasMain && isStarPrediction(prediction) && <MaterialDesignIcons name="star" size={13} color="#F4D36D" />}</View>
+      : <View style={styles.predictionStatus}><MaterialDesignIcons name="help-circle-outline" size={17} color="#8DA5BF" /><Text style={styles.predictionStatusUnknown}>?</Text></View>}
+  </View>;
+  if (!hasMain && !hasWild) return <View style={styles.predictionTableMatchCell}><View style={styles.predictionStatus}><MaterialDesignIcons name="help-circle-outline" size={17} color="#8DA5BF" /><Text style={styles.predictionStatusUnknown}>?</Text></View></View>;
+
+  const result = match?.finalResult;
+  const regularPoints = result && hasMain ? scorePrediction(result, prediction, isStarPrediction(prediction)) : null;
+  const wildcardPoints = result && hasWild ? scorePrediction(result, wildcard, false) : null;
+  const wildcardUsed = wildcardPoints !== null && (regularPoints === null || wildcardPoints > regularPoints);
+  const bestPoints = wildcardUsed ? wildcardPoints : regularPoints;
+  return <View style={styles.predictionTableMatchCell}>
+    {hasMain && <View style={styles.predictionGuessLine}><Text style={[styles.predictionGuessScore, wildcardUsed && styles.predictionGuessUnused]}>{prediction.homeScore} × {prediction.awayScore}</Text>{isStarPrediction(prediction) && <MaterialDesignIcons name="star" size={12} color="#F4D36D" />}</View>}
+    {hasWild && <View style={styles.predictionGuessLine}><MaterialDesignIcons name="cards-playing" size={11} color="#9FE4F1" /><Text style={styles.predictionWildcardLabel}>CORINGA</Text><Text style={[styles.predictionGuessScoreWild, !wildcardUsed && hasMain && styles.predictionGuessUnused]}>{wildcard.homeScore} × {wildcard.awayScore}</Text>{wildcardUsed && <MaterialDesignIcons name="check-circle" size={11} color="#B9F276" />}</View>}
+    {bestPoints !== null && <Text style={[styles.predictionGuessPoints, bestPoints < 0 && styles.negativePoints]}>{bestPoints > 0 ? '+' : ''}{bestPoints} pts</Text>}
+  </View>;
+}
+
+function PredictionStrikerCell({ choice, started }) {
+  const picks = Array.isArray(choice?.players) ? choice.players : choice?.athleteId ? [{ id: choice.athleteId, name: choice.athleteName, teamName: choice.teamName }] : [];
+  if (!started) return <View style={styles.predictionTableStrikerCell}><View style={styles.predictionStatus}><MaterialDesignIcons name={picks.length ? 'soccer' : 'help-circle-outline'} size={16} color={picks.length ? '#B9F276' : '#8DA5BF'} /><Text style={picks.length ? styles.predictionStatusText : styles.predictionStatusUnknown}>{picks.length ? 'DEFINIDO' : '?'}</Text></View></View>;
+  if (!picks.length) return <View style={styles.predictionTableStrikerCell}><View style={styles.predictionStatus}><MaterialDesignIcons name="help-circle-outline" size={17} color="#8DA5BF" /><Text style={styles.predictionStatusUnknown}>?</Text></View></View>;
+  const captainId = String(choice.captainId || choice.athleteId || '');
+  return <View style={styles.predictionTableStrikerCell}>
+    {picks.map((player, index) => <View key={`${player.id || player.athleteId || index}`} style={styles.predictionStrikerLine}>
+      <Text numberOfLines={1} style={styles.predictionStrikerName}>{player.name || player.athleteName || 'Jogador'}{String(player.id || player.athleteId) === captainId ? ' · C' : ''}</Text>
+      <Text numberOfLines={1} style={styles.predictionStrikerTeam}>{player.teamName || choice.teamName || 'Time não informado'}</Text>
+    </View>)}
+    <Text style={styles.predictionStrikerStrategy}>{STRATEGIES.find((item) => item.id === choice.strategy)?.name || 'Artilheiro'}</Text>
+  </View>;
+}
+
+function isStarPrediction(prediction) {
+  return Boolean(prediction?.isStarMatch || prediction?.isCaptain || prediction?.star || prediction?.doublePoints);
+}
+
+function teamTableName(team, teams) {
+  const entry = teams?.[team?.id] || {};
+  return entry.abbreviation || entry.abbr || entry.shortName || team?.name || 'Time';
+}
 
 function PredictionResultRow({ icon, label, prediction, points, used }) {
   return <View style={[styles.predictionResult, used && styles.predictionResultUsed]}>
@@ -367,7 +480,62 @@ function ChoiceSummaryCard({ type, icon, match, teams, score, secondaryScore, ac
   </View>;
 }
 
-function StrikerSection({ teams, selectedTeams, onChooseTeam, selected, onAssign, captainId, onCaptain, strategy, onStrategy, round, now, started }) {
+function findSupercopaDuel(data, roundId, uid) {
+  if (!data || !roundId || !uid) return null;
+  const groups = Object.entries(data.groups || {}).filter(([key, value]) => key.startsWith('group') && Array.isArray(value));
+  const groupRound = toArray(data.groupRounds).find((item) => Number(item.status) === 1 && item.sourceRoundId === roundId);
+  const groupMatch = toArray(groupRound?.matches).filter(Boolean).find((match) => [match.player1Id, match.player2Id].includes(uid));
+  if (groupMatch) {
+    const groupId = groups.find(([, players]) => players.includes(uid))?.[0] || groupMatch.groupId || '';
+    const groupLetter = String.fromCharCode(64 + Number(String(groupId).replace('group', '') || 1));
+    return { ...groupMatch, player1Id: groupMatch.player1Id, player2Id: groupMatch.player2Id, stageLabel: `Fase de grupos · Grupo ${groupLetter}`, legLabel: 'Rodada do grupo', seriesLabel: 'Supercopa' };
+  }
+  const series = [{ id: 'A', label: 'Supercopa' }, { id: 'B', label: 'Série B' }, { id: 'C', label: 'Série C' }];
+  for (const item of series) {
+    for (const [phaseId, phaseLabel] of [['roundOf16', 'Oitavas'], ['quarterFinals', 'Quartas'], ['semiFinals', 'Semifinais'], ['final', 'Final'], ['thirdPlace', '3º lugar']]) {
+      const phase = data.series?.[item.id]?.phases?.[phaseId];
+      if (Number(phase?.status) !== 1) continue;
+      const match = toArray(phase.matches).filter(Boolean).find((entry) => [entry.player1Id, entry.player2Id].includes(uid) && [entry.roundIdIda, entry.roundIdVolta].includes(roundId));
+      if (match) return { ...match, stageLabel: phaseLabel, legLabel: match.roundIdIda === roundId ? 'Jogo de ida' : 'Jogo de volta', seriesLabel: item.label };
+    }
+  }
+  return null;
+}
+
+function SupercopaConfrontationCard({ duel, round, matches, teams, users, started }) {
+  const players = [duel.player1Id, duel.player2Id];
+  const totalPoints = players.map((playerId) => calculateUserRoundScore(round, playerId, { includeLive: true }));
+  return <View style={copaStyles.copaDuelCard}>
+    <View style={copaStyles.copaDuelHead}><View><Text style={copaStyles.copaDuelEyebrow}>{duel.seriesLabel} · {duel.stageLabel}</Text><Text style={copaStyles.copaDuelTitle}>{duel.legLabel}</Text></View><View style={copaStyles.copaLiveTag}><View style={copaStyles.copaLiveDot} /><Text style={copaStyles.copaLiveText}>AO VIVO</Text></View></View>
+    <View style={copaStyles.copaDuelScore}><Text numberOfLines={1} style={copaStyles.copaDuelPlayer}>{users[players[0]]?.customTeamName || users[players[0]]?.name || 'Jogador 1'}</Text>{started ? <View style={copaStyles.copaPoints}><Text style={copaStyles.copaPointsValue}>{totalPoints[0]}</Text><Text style={copaStyles.copaPointsDivider}>×</Text><Text style={copaStyles.copaPointsValue}>{totalPoints[1]}</Text></View> : <Text style={copaStyles.copaVs}>×</Text>}<Text numberOfLines={1} style={[copaStyles.copaDuelPlayer, copaStyles.copaDuelAway]}>{users[players[1]]?.customTeamName || users[players[1]]?.name || 'Jogador 2'}</Text></View>
+    {!started ? <Text style={copaStyles.copaHidden}>Os palpites e a pontuação aparecem quando a rodada começar.</Text> : <><Text style={copaStyles.copaPredictionHeading}>PALPITES DA RODADA</Text>
+    <ScrollView style={copaStyles.copaPredictions} nestedScrollEnabled showsVerticalScrollIndicator>{matches.filter(Boolean).map((match, index) => <View key={match.id || index} style={copaStyles.copaPredictionRow}>
+      <Text numberOfLines={1} style={copaStyles.copaPredictionFixture}>{teamName(match.homeTeam, teams, match)} × {teamName(match.awayTeam, teams, match)}</Text>
+      {players.map((playerId) => { const prediction = match.predictions?.[playerId]; const wildcard = match.wildcardPredictions?.[playerId]; return <View key={playerId} style={copaStyles.copaPredictionPair}><View style={copaStyles.copaPredictionGuess}><Text style={copaStyles.copaPredictionName}>{users[playerId]?.customTeamName || users[playerId]?.name || 'Jogador'}</Text><Text style={[copaStyles.copaPredictionValue, prediction?.isStarMatch && copaStyles.copaStarValue]}>{hasPrediction(prediction) ? `${prediction.homeScore} × ${prediction.awayScore}` : '—'}{prediction?.isStarMatch ? '  ★' : ''}</Text></View>{hasPrediction(wildcard) && <View style={copaStyles.copaPredictionGuess}><Text style={copaStyles.copaWildcardLabel}>Coringa</Text><Text style={copaStyles.copaWildcardValue}>{wildcard.homeScore} × {wildcard.awayScore}</Text></View>}</View>; })}
+    </View>)}</ScrollView></>}
+  </View>;
+}
+
+function SupercopaStrikerMirror({ duel, round, users }) {
+  return <View style={copaStyles.copaStrikerCard}><View style={copaStyles.copaStrikerHead}><MaterialDesignIcons name="soccer" size={18} color="#B9F276" /><View><Text style={copaStyles.copaStrikerTitle}>ARTILHEIROS DO CONFRONTO</Text><Text style={copaStyles.copaStrikerSub}>Trio, capitão e estratégia de cada jogador</Text></View></View><View style={copaStyles.copaStrikerSides}>{[duel.player1Id, duel.player2Id].map((playerId) => {
+    const choice = round.starPlayers?.[playerId] || {};
+    const picks = Array.isArray(choice.players) ? choice.players : choice.athleteId ? [{ id: choice.athleteId, name: choice.athleteName, teamName: choice.teamName }] : [];
+    const strategy = STRATEGIES.find((item) => item.id === choice.strategy)?.name || 'Artilheiro';
+    return <View key={playerId} style={copaStyles.copaStrikerSide}><Text numberOfLines={1} style={copaStyles.copaStrikerPlayer}>{users[playerId]?.customTeamName || users[playerId]?.name || 'Jogador'}</Text>{picks.length ? picks.map((athlete, index) => <Text key={athlete.id || index} numberOfLines={1} style={copaStyles.copaAthlete}>{athlete.name || athlete.athleteName || 'Jogador'}{String(athlete.id || athlete.athleteId) === String(choice.captainId || choice.athleteId) ? ' · C' : ''}<Text style={copaStyles.copaAthleteTeam}> · {athlete.teamName || choice.teamName || 'Time'}</Text></Text>) : <Text style={copaStyles.copaNoAthletes}>Sem trio registrado</Text>}<View style={copaStyles.copaStrategy}><MaterialDesignIcons name="lightning-bolt-outline" size={12} color="#F4D36D" /><Text style={copaStyles.copaStrategyText}>{strategy}</Text></View></View>;
+  })}</View></View>;
+}
+
+const copaStyles = StyleSheet.create({
+  copaDuelCard: { marginTop: 14, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: '#56744C', backgroundColor: 'rgba(12,39,47,.96)' },
+  copaDuelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  copaDuelEyebrow: { color: '#B9F276', fontSize: 8, fontWeight: '900', letterSpacing: .55 }, copaDuelTitle: { marginTop: 3, color: '#ECF4FB', fontSize: 14, fontWeight: '900' },
+  copaLiveTag: { paddingHorizontal: 8, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 7, backgroundColor: '#194A37' }, copaLiveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#B9F276' }, copaLiveText: { color: '#CFF4A8', fontSize: 7, fontWeight: '900' },
+  copaDuelScore: { minHeight: 65, marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }, copaDuelPlayer: { flex: 1, color: '#E8F0F8', fontSize: 10, fontWeight: '800' }, copaDuelAway: { textAlign: 'right' }, copaVs: { color: '#A7BDD0', fontSize: 17, fontWeight: '900' }, copaPoints: { flexDirection: 'row', alignItems: 'center', gap: 10 }, copaPointsValue: { color: '#F6F9FC', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] }, copaPointsDivider: { color: '#8DA7BE', fontSize: 12, fontWeight: '800' }, copaHidden: { paddingVertical: 10, color: '#AFC2D5', fontSize: 9, lineHeight: 14, textAlign: 'center' },
+  copaPredictionHeading: { marginTop: 5, marginBottom: 5, color: '#AFC5D8', fontSize: 8, fontWeight: '900', letterSpacing: .5 }, copaPredictions: { maxHeight: 260 }, copaPredictionRow: { paddingVertical: 8, borderTopWidth: 1, borderColor: 'rgba(190,213,238,.12)' }, copaPredictionFixture: { color: '#DCE7F2', fontSize: 9, fontWeight: '800', marginBottom: 4 }, copaPredictionPair: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 6 }, copaPredictionGuess: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5 }, copaPredictionName: { flex: 1, color: '#96ADC3', fontSize: 7 }, copaPredictionValue: { color: '#F2F6FA', fontSize: 9, fontWeight: '900', fontVariant: ['tabular-nums'] }, copaStarValue: { color: '#F4D36D' }, copaWildcardLabel: { color: '#77CFD8', fontSize: 7, fontWeight: '800' }, copaWildcardValue: { color: '#B7EAF0', fontSize: 8, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  copaStrikerCard: { marginTop: 11, padding: 11, borderRadius: 12, borderWidth: 1, borderColor: '#455B48', backgroundColor: 'rgba(12,35,43,.96)' }, copaStrikerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 }, copaStrikerTitle: { color: '#DFF3CB', fontSize: 9, fontWeight: '900' }, copaStrikerSub: { marginTop: 2, color: '#95AA9A', fontSize: 8 }, copaStrikerSides: { flexDirection: 'row', gap: 9 }, copaStrikerSide: { flex: 1, minWidth: 0, padding: 8, borderRadius: 9, backgroundColor: '#112C38' }, copaStrikerPlayer: { color: '#F0F5F9', fontSize: 9, fontWeight: '900', marginBottom: 5 }, copaAthlete: { color: '#D4E3ED', fontSize: 8, lineHeight: 14 }, copaAthleteTeam: { color: '#8EA8B7' }, copaNoAthletes: { color: '#9AAEBB', fontSize: 8, fontStyle: 'italic' }, copaStrategy: { marginTop: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }, copaStrategyText: { color: '#F4D36D', fontSize: 8, fontWeight: '900' },
+});
+
+function StrikerSection({ uid, teams, selectedTeams, onChooseTeam, selected, onAssign, captainId, onCaptain, strategy, onStrategy, round, now, started }) {
   const [activeSlot, setActiveSlot] = useState(null);
   const [modalTeamId, setModalTeamId] = useState('');
   const [makeCaptain, setMakeCaptain] = useState(false);
@@ -375,6 +543,7 @@ function StrikerSection({ teams, selectedTeams, onChooseTeam, selected, onAssign
   const [rosterErrors, setRosterErrors] = useState({});
   const locked = started || Boolean(round && getRoundStart(round, now));
   const athleteData = Array.from({ length: 3 }, (_, index) => selected[index] || null);
+  const strikerBreakdown = started && uid ? calculateArtilheiroBreakdown(round, uid) : null;
   const modalTeam = teams.find((team) => team.id === modalTeamId) || null;
   const roster = rosterCache[modalTeamId] || [];
   const rosterBusy = Boolean(modalTeamId && modalTeam?.espnTeamId && !Object.prototype.hasOwnProperty.call(rosterCache, modalTeamId) && !rosterErrors[modalTeamId]);
@@ -441,23 +610,23 @@ function StrikerSection({ teams, selectedTeams, onChooseTeam, selected, onAssign
 
   return <View style={styles.strikerCard}>
     <View style={styles.strikerHeading}><View style={styles.strikerMedal}><MaterialDesignIcons name="soccer-field" size={22} color="#102947" /></View><View style={styles.flex}><Text style={styles.strikerTitle}>TIME DE ARTILHEIROS DA RODADA</Text><Text style={styles.strikerSub}>Escolha cada jogador e clube de forma independente.</Text></View><Text style={styles.pickCount}>{selected.filter(Boolean).length}/3</Text></View>
-    <View style={styles.pitch}>
+    <View style={[styles.pitch, started && styles.pitchLive]}>
       <View style={styles.pitchOuterLine} /><View style={styles.pitchHalfLine} /><View style={styles.pitchCircle} /><View style={styles.pitchGoalTop} /><View style={styles.pitchGoalBottom} />
       {[0, 1, 2].map((slot) => {
         const player = athleteData[slot];
         const isCaptain = player && captainId === player.id;
-        return <Pressable key={slot} accessibilityRole="button" accessibilityLabel={player ? `Editar ${player.name}${isCaptain ? ', capitão' : ''}` : `Escolher jogador ${slot + 1}`} accessibilityHint="Abre a escolha do time e do atleta" onPress={() => openSlot(slot)} style={[styles.pitchSlot, styles[`pitchSlot${slot}`], isCaptain && styles.pitchSlotCaptain, !player && styles.pitchSlotEmpty, locked && styles.actionLocked]}>
-          {player ? <><AthletePortrait athlete={player} size={34} /><Text numberOfLines={1} style={styles.pitchPlayerName}>{shortName(player.name)}</Text><Text numberOfLines={1} style={styles.pitchJersey}>{player.teamName || "Clube"} · #{player.jersey || "—"}</Text></> : <><MaterialDesignIcons name="plus" size={19} color="#9EBAD6" /><Text style={styles.pitchEmptyText}>JOGADOR {slot + 1}</Text></>}
+        const playerScore = strikerBreakdown?.players.find((entry) => entry.id === player?.id);
+        return <Pressable key={slot} accessibilityRole="button" accessibilityLabel={player ? `Editar ${player.name}${isCaptain ? ', capitão' : ''}${started ? `, ${playerScore?.goals || 0} gols, ${playerScore?.points || 0} pontos` : ''}` : `Escolher jogador ${slot + 1}`} accessibilityHint="Abre a escolha do time e do atleta" onPress={() => openSlot(slot)} style={[styles.pitchSlot, started && styles.pitchSlotLive, styles[`pitchSlot${slot}`], started && styles[`pitchSlotLive${slot}`], isCaptain && styles.pitchSlotCaptain, !player && styles.pitchSlotEmpty, locked && styles.actionLocked]}>
+          {player ? <><AthletePortrait athlete={player} size={38} /><Text numberOfLines={1} style={styles.pitchPlayerName}>{shortName(player.name)}</Text><Text numberOfLines={1} style={styles.pitchJersey}>{player.teamName || "Clube"} · #{player.jersey || "—"}</Text>{started && <View style={[styles.pitchPlayerStats, isCaptain && styles.pitchPlayerStatsCaptain]}><Text style={[styles.pitchGoalsText, isCaptain && styles.pitchStatsCaptainText]}>{playerScore?.goals || 0} GOL{playerScore?.goals === 1 ? '' : 'S'}{strategy === 'garcom' && isCaptain && playerScore?.assists ? ` · ${playerScore.assists} AST` : ''}</Text><Text style={[styles.pitchPointsText, isCaptain && styles.pitchStatsCaptainText]}>{playerScore?.points > 0 ? '+' : ''}{playerScore?.points || 0} PTS</Text></View>}</> : <><MaterialDesignIcons name="plus" size={19} color="#9EBAD6" /><Text style={styles.pitchEmptyText}>JOGADOR {slot + 1}</Text></>}
           {player && <Pressable accessibilityRole="button" accessibilityLabel={isCaptain ? `Remover capitão ${player.name}` : `Definir ${player.name} como capitão`} disabled={locked} onPress={(event) => { event.stopPropagation?.(); onCaptain(isCaptain ? '' : player.id); }} style={[styles.pitchCaptainButton, isCaptain && styles.pitchCaptainButtonActive]}><Text style={[styles.pitchCaptainText, isCaptain && styles.pitchCaptainTextActive]}>C</Text></Pressable>}
         </Pressable>;
       })}
-      {started && athleteData.filter(Boolean).map((player) => <GoalChip key={`goal-${player.id}`} player={player} goals={round?.playerGoals?.[player.id]} />)}
     </View>
 
 
     <View style={styles.strategyHeader}><Text style={styles.formLabel}>ESTRATÉGIA DO CAPITÃO</Text><Text style={styles.captainHint}>{captainId ? `${athleteData.find((player) => player?.id === captainId)?.name || 'Capitão'} · use o botão C no campo para trocar` : 'Use C no campo ou marque capitão ao escolher o atleta'}</Text></View>
     <View style={styles.strategyList}>{STRATEGIES.map((item) => <Pressable key={item.id} disabled={locked} onPress={() => onStrategy(item.id)} style={[styles.strategyOption, strategy === item.id && styles.strategySelected, locked && styles.actionLocked]}><View style={[styles.strategyIcon, strategy === item.id && styles.strategyIconSelected]}><MaterialDesignIcons name={item.icon} size={17} color={strategy === item.id ? '#102947' : '#BCD0E5'} /></View><View style={styles.flex}><Text style={styles.strategyName}>{item.name}</Text><Text style={styles.strategyDetail}>{item.detail}</Text></View>{strategy === item.id && <MaterialDesignIcons name="check-circle" size={19} color="#B7F378" />}</Pressable>)}</View>
-    {started && athleteData.filter(Boolean).length === 3 && captainId && <StrikerScoreboard athletes={athleteData.filter(Boolean)} captainId={captainId} strategy={strategy} playerGoals={round?.playerGoals || {}} />}
+    {started && athleteData.filter(Boolean).length === 3 && captainId && <StrikerScoreboard breakdown={strikerBreakdown} />}
     {started && <Text style={styles.lockedNote}>Trio e estratégia definidos. As escolhas ficam travadas durante a rodada.</Text>}
 
     <Modal visible={activeSlot !== null} transparent animationType="fade" onRequestClose={() => setActiveSlot(null)}>
@@ -483,27 +652,13 @@ function StrikerSection({ teams, selectedTeams, onChooseTeam, selected, onAssign
   </View>;
 }
 
-function GoalChip({ player, goals }) {
-  const { goals: score, assists } = goalMetrics(goals);
-  return <View style={[styles.goalChip, score > 0 && styles.goalChipScored]}><Text style={styles.goalChipName}>{shortName(player.name)}</Text><Text style={styles.goalChipResult}>{score} gol{score === 1 ? '' : 's'}{assists ? ` · ${assists} ast` : ''}</Text></View>;
-}
-
-function StrikerScoreboard({ athletes, captainId, strategy, playerGoals }) {
-  const totalGoals = athletes.reduce((sum, player) => sum + goalMetrics(playerGoals[player.id]).goals, 0);
-  const captain = athletes.find((player) => player.id === captainId);
-  const captainStats = goalMetrics(captain ? playerGoals[captain.id] : null);
-  const supportingPoints = athletes.filter((player) => player.id !== captainId).reduce((sum, player) => sum + goalMetrics(playerGoals[player.id]).goals, 0);
-  let captainPoints = strategy === 'garcom' ? captainStats.goals + captainStats.assists : strategy === 'hatTrick' ? captainStats.goals >= 3 ? 8 + captainStats.goals - 3 : captainStats.goals : captainStats.goals * 2;
-  let penalty = 0;
-  if (strategy === 'hatTrick' && totalGoals < 3) penalty = -3;
-  else if (strategy !== 'hatTrick' && totalGoals === 0) penalty = -1;
-  const score = supportingPoints + captainPoints + penalty;
-  return <View style={{ marginHorizontal: 12, marginTop: 9, padding: 10, borderRadius: 10, backgroundColor: '#102C3D', borderWidth: 1, borderColor: '#426552' }}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: '#AFC9B8', fontSize: 8, fontWeight: '900', letterSpacing: .5 }}>PARCIAL DO ARTILHEIRO</Text><Text style={{ color: score < 0 ? '#FF9A8E' : '#C6F38E', fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{score > 0 ? '+' : ''}{score} pts</Text></View><Text style={{ color: '#B1C7B8', fontSize: 8, marginTop: 4 }}>{`Trio: ${totalGoals} gols · Capitão: ${captainStats.goals} gols${strategy === 'garcom' ? ` + ${captainStats.assists} assist.` : ''}${penalty ? ` · penalidade ${penalty}` : ''}`}</Text></View>;
-}
-
-function goalMetrics(value) {
-  if (typeof value === 'number') return { goals: value, assists: 0 };
-  return { goals: Number(value?.count ?? value?.goals ?? value?.goalCount ?? 0), assists: Number(value?.assists ?? value?.assistsCount ?? value?.assistCount ?? 0) };
+function StrikerScoreboard({ breakdown }) {
+  const { players, points, complete, penalty, strategy } = breakdown;
+  return <View style={{ marginHorizontal: 12, marginTop: 9, padding: 10, borderRadius: 10, backgroundColor: '#102C3D', borderWidth: 1, borderColor: '#426552' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: '#AFC9B8', fontSize: 9, fontWeight: '900', letterSpacing: .5 }}>PONTOS DO TIME DE ARTILHEIROS</Text><Text style={{ color: points < 0 ? '#FF9A8E' : '#C6F38E', fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{points > 0 ? '+' : ''}{points} pts</Text></View>
+    {players.map((player) => <View key={player.id} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 5 }}><Text numberOfLines={1} style={{ flex: 1, color: '#D6E5D8', fontSize: 10 }}>{player.name || player.athleteName || 'Jogador'}{player.isCaptain ? ' · C' : ''} — {player.goals} gol{player.goals === 1 ? '' : 's'}{strategy === 'garcom' && player.isCaptain ? `, ${player.assists} assist.` : ''}</Text><Text style={{ color: '#C6F38E', fontSize: 10, fontWeight: '800' }}>{player.points > 0 ? '+' : ''}{player.points} pt{player.points === 1 || player.points === -1 ? '' : 's'}</Text></View>)}
+    <Text style={{ color: '#B1C7B8', fontSize: 9, marginTop: 5 }}>{complete ? `Apuração concluída${penalty ? ` · penalidade ${penalty}` : ''}` : 'Apuração em andamento · sem penalidade até todos os jogos terminarem'}</Text>
+  </View>;
 }
 
 function TeamLogo({ team, size = 34 }) {
@@ -555,6 +710,19 @@ function scoreValue(value) {
   return Number.isInteger(score) && score >= 0 ? score : null;
 }
 function hasResult(match) { return scoreValue(match?.finalResult?.homeScore) !== null && scoreValue(match?.finalResult?.awayScore) !== null; }
+function hasLiveScore(score) { return scoreValue(score?.home) !== null && scoreValue(score?.away) !== null; }
+function getMatchState(match, officialResult) {
+  if (officialResult) return { kind: 'finished', label: 'TEMPO REGULAR ENCERRADO' };
+  if (match?.liveStatus === 'FT') return { kind: 'finished', label: match.needsManualReview ? 'FIM · REVISAR 90′' : 'ENCERRADO' };
+  if (match?.liveStatus === 'HT') return { kind: 'break', label: 'INTERVALO' };
+  if (match?.liveStatus === 'LIVE') {
+    const period = Number(match.livePeriod ?? match.elapsed);
+    const periodLabel = period === 1 ? '1ºT' : period === 2 ? '2ºT' : 'AO VIVO';
+    const clock = String(match.liveClock || '').trim();
+    return { kind: 'live', label: `${periodLabel}${clock && clock !== '0:00' ? ` · ${clock}` : ''}` };
+  }
+  return null;
+}
 function hasPrediction(prediction) {
   return scoreValue(prediction?.homeScore) !== null && scoreValue(prediction?.awayScore) !== null;
 }
@@ -607,6 +775,12 @@ function cleanRoundName(value) {
 }
 
 const styles = StyleSheet.create({
+  statusTableEmpty: { color: '#B8CADB', fontSize: 10, lineHeight: 15, padding: 16, alignSelf: 'flex-start' },
+  matchMetaInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }, matchStateTag: { minHeight: 21, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 7, backgroundColor: 'rgba(42,59,76,.86)' }, matchStateLive: { backgroundColor: 'rgba(39,78,48,.88)' }, matchStateBreak: { backgroundColor: 'rgba(79,65,32,.9)' }, matchStateFinished: { backgroundColor: 'rgba(48,64,80,.9)' }, matchStateText: { color: '#D6E1EA', fontSize: 7, fontWeight: '900', letterSpacing: .25 }, matchStateTextLive: { color: '#D1F0AD' }, matchStateTextBreak: { color: '#F2D27B' }, matchStateTextFinished: { color: '#D4E0EC' }, matchScoreExact: { backgroundColor: 'rgba(25,65,43,.97)', borderColor: '#5B945C' }, matchScorePartial: { backgroundColor: 'rgba(70,59,27,.97)', borderColor: '#9A813A' }, matchScoreNegative: { backgroundColor: 'rgba(77,39,46,.97)', borderColor: '#A45361' }, liveMatchScore: { color: '#C6F38E' }, reviewScore: { color: '#FFD1A6', fontSize: 8, fontWeight: '900', textAlign: 'center' }, livePointsStrip: { minHeight: 32, marginTop: 8, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(158,204,119,.27)', backgroundColor: 'rgba(29,65,47,.72)' }, livePointsCopy: { flex: 1, color: '#C0D5B7', fontSize: 7, fontWeight: '900', letterSpacing: .35 }, livePointsValue: { color: '#C8F58F', fontSize: 10, fontWeight: '900', fontVariant: ['tabular-nums'] }, liveWildcardUsed: { color: '#A8E5ED', fontSize: 7, fontWeight: '900' },
+  roundSectionHead: { marginTop: 12, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }, roundSectionCopy: { flex: 1 }, statusTableTrigger: { minHeight: 40, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, borderWidth: 1, borderColor: '#55734D', backgroundColor: '#153A35' }, statusTableTriggerText: { color: '#D9F3B0', fontSize: 9, fontWeight: '900', letterSpacing: .45 },
+  statusTableBackdrop: { flex: 1, justifyContent: 'center', padding: 10, backgroundColor: 'rgba(1,7,18,.86)' }, statusTableModal: { maxHeight: '94%', overflow: 'hidden', padding: 13, borderRadius: 18, borderWidth: 1, borderColor: '#3C5F7D', backgroundColor: '#0B203B' }, statusTableModalHead: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(190,213,238,.16)' }, statusTableTitle: { color: '#F2F7FC', fontSize: 18, fontWeight: '900' }, statusTableSubtitle: { color: '#A9BED3', fontSize: 10, marginTop: 4 }, statusTablePrivacy: { color: '#C0D0E0', fontSize: 10, lineHeight: 15, marginVertical: 10 }, predictionTableScroll: { paddingBottom: 7 }, predictionTableRow: { flexDirection: 'row', minHeight: 62, borderBottomWidth: 1, borderBottomColor: 'rgba(172,197,219,.13)' }, predictionTableHeaderCell: { backgroundColor: '#123252' }, predictionTablePlayerCell: { width: 132, minHeight: 62, justifyContent: 'center', paddingHorizontal: 9, borderRightWidth: 1, borderRightColor: 'rgba(172,197,219,.12)' }, predictionTableMatchCell: { width: 112, minHeight: 62, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: 'rgba(172,197,219,.12)' }, predictionTableStrikerCell: { width: 192, minHeight: 62, justifyContent: 'center', paddingHorizontal: 8, borderRightWidth: 1, borderRightColor: 'rgba(172,197,219,.12)' }, predictionTableHeaderText: { color: '#C7D9E9', fontSize: 8, fontWeight: '900', letterSpacing: .45 }, predictionTableCrews: { flexDirection: 'row', alignItems: 'center', gap: 5 }, predictionTableVersus: { color: '#A9C0D4', fontSize: 10, fontWeight: '900' }, predictionTableMatchNames: { maxWidth: '100%', color: '#D4E4F1', fontSize: 8, fontWeight: '800', marginTop: 3, textAlign: 'center' }, predictionTablePlayerName: { color: '#F1F6FB', fontSize: 10, lineHeight: 13, fontWeight: '900' }, predictionTablePlayerTeam: { color: '#A8BED2', fontSize: 8, marginTop: 3 }, predictionStatus: { minHeight: 30, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }, predictionStatusText: { color: '#C8E6A2', fontSize: 8, fontWeight: '900' }, predictionStatusUnknown: { color: '#9DB1C5', fontSize: 13, fontWeight: '900' }, predictionGuessLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, marginVertical: 1 }, predictionGuessScore: { color: '#F2F7FC', fontSize: 11, fontWeight: '900', fontVariant: ['tabular-nums'] }, predictionGuessScoreWild: { color: '#A9E3EF', fontSize: 9, fontWeight: '800', fontVariant: ['tabular-nums'] }, predictionWildcardLabel: { color: '#9FE4F1', fontSize: 6, fontWeight: '900', letterSpacing: .15 }, predictionGuessUnused: { opacity: .56 }, predictionGuessPoints: { color: '#C8F58F', fontSize: 9, fontWeight: '900', marginTop: 3 }, predictionStrikerLine: { paddingVertical: 2 }, predictionStrikerName: { color: '#F2F6FB', fontSize: 9, fontWeight: '800' }, predictionStrikerTeam: { color: '#A8C3D3', fontSize: 8, marginTop: 1 }, predictionStrikerStrategy: { color: '#D7F0B0', fontSize: 8, fontWeight: '900', marginTop: 3 }, statusTableLegend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 9 }, statusLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 }, statusLegendText: { color: '#AEC1D3', fontSize: 8 }, predictionTableBody: { maxHeight: 430 },
+  roundPointsBar: { minHeight: 70, marginBottom: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 11, borderRadius: 13, borderWidth: 1, borderColor: '#446A50', backgroundColor: '#102D38' }, roundPointsIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1B463D' }, roundPointsCopy: { flex: 1 }, roundPointsLabel: { color: '#D7E7D7', fontSize: 9, fontWeight: '900', letterSpacing: .45 }, roundPointsDetail: { color: '#B0C7B5', fontSize: 10, marginTop: 4 }, roundPointsValue: { color: '#C8F58F', fontSize: 27, lineHeight: 31, fontWeight: '900', fontVariant: ['tabular-nums'] }, roundPointsNegative: { color: '#FFA397' }, roundPointsUnit: { fontSize: 12 },
+  pitchLive: { height: 226 }, pitchSlotLive: { width: 112, height: 102, borderRadius: 13, paddingHorizontal: 5 }, pitchSlotLive0: { left: '50%', marginLeft: -56 }, pitchSlotLive1: { left: '22%', marginLeft: -56 }, pitchSlotLive2: { left: '78%', marginLeft: -56 }, pitchPlayerStats: { width: '100%', minHeight: 23, marginTop: 4, paddingHorizontal: 5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, borderRadius: 7, borderWidth: 1, borderColor: 'rgba(220,241,216,.27)', backgroundColor: 'rgba(5,28,34,.88)' }, pitchPlayerStatsCaptain: { borderColor: '#FFF0A8', backgroundColor: '#EFCF68' }, pitchGoalsText: { flex: 1, color: '#E5F2E6', fontSize: 8, fontWeight: '900' }, pitchPointsText: { color: '#C8F58F', fontSize: 9, fontWeight: '900', fontVariant: ['tabular-nums'] }, pitchStatsCaptainText: { color: '#172F3B' },
   safe: { flex: 1, backgroundColor: '#071735' }, flex: { flex: 1 }, content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 28 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }, loadingText: { color: '#C2D2E2', fontSize: 13, fontWeight: '700' },
   topbar: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }, backButton: { width: 42, height: 42, borderRadius: 13, borderWidth: 1, borderColor: '#365474', backgroundColor: '#102C4E', alignItems: 'center', justifyContent: 'center' }, topTitle: { flex: 1 }, kicker: { color: '#B5ED78', fontSize: 8, fontWeight: '900', letterSpacing: 1.1 }, title: { color: '#F2F6FB', fontSize: 27, lineHeight: 30, fontWeight: '900', letterSpacing: -.7 }, roundStamp: { minWidth: 53, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#48703C', backgroundColor: '#173B32', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 }, roundStampLabel: { color: '#B6D1B3', fontSize: 7, fontWeight: '900', letterSpacing: .7 }, roundStampValue: { color: '#D8FFAE', fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
   seasonStatusBar: { minHeight: 34, marginBottom: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 9, borderWidth: 1, borderColor: '#315747', backgroundColor: '#10342F' }, seasonStatusLabel: { color: '#AFC3D3', fontSize: 8, letterSpacing: .6, fontWeight: '900' }, seasonStatusValue: { color: '#C9F0A7', fontSize: 9, fontWeight: '900' },

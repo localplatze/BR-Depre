@@ -79,7 +79,7 @@ export function PlayerCrest({ config = {}, initials = 'FC', size = 112, style })
         <SvgText x="90" y="153" textAnchor="middle" fill={textColor} fontSize={badgeText.length > 3 ? 13 : 17} fontFamily={letterFamily} fontWeight={letterStyle === 'engraved' ? '600' : '900'} fontStyle={letterStyle === 'italic' ? 'italic' : 'normal'} letterSpacing={letterStyle === 'condensed' ? '0' : letterStyle === 'mono' ? '1.5' : '1'} stroke={letterStyle === 'block' ? textColor : 'none'} strokeWidth={letterStyle === 'block' ? '.7' : '0'}>{badgeText}</SvgText>
       </>}
       </Svg>
-      <MaterialDesignIcons name={getCrestIconName(icon)} color={iconColor} size={iconSize} style={{ position: 'absolute', left: size / 2 - iconSize / 2, top: iconTop }} />
+      <CrestGlyph name={icon} color={iconColor} size={iconSize} style={{ position: 'absolute', left: size / 2 - iconSize / 2, top: iconTop }} />
     </View>
   );
 }
@@ -118,7 +118,7 @@ function CrestPatternArtwork({ pattern, secondary, tertiary, border }) {
   </>;
 }
 
-const crestIconAliases = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'bird', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown' };
+const crestIconAliases = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'feather', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown', swords: 'sword-cross', gem: 'diamond-stone', water: 'waves', boxing: 'boxing-glove' };
 function getCrestIconName(name) { return crestIconAliases[name] || name || 'soccer'; }
 
 function CrestOrnament({ variant, color }) {
@@ -143,8 +143,13 @@ function CrestOrnament({ variant, color }) {
   return null;
 }
 
-export function CrestGlyph({ name, color = '#FFFFFF', size = 24 }) {
-  return <MaterialDesignIcons name={getCrestIconName(name)} color={color} size={size} />;
+export function CrestGlyph({ name, color = '#FFFFFF', size = 24, style }) {
+  if (name === 'dragon') return <Svg width={size} height={size} viewBox="0 0 24 24" style={style}>
+    <Path d="M4 18.5c2.8-.2 4.4-1.8 4.8-4.1l-2.9-1.8 1.5-4 3.3 2.4 3.8-4.2 1.2 3.8 4.5 1.2-2.3 2.2-.4 3.6-3.5-1.2-3.2 2.5H4Z" fill={color} />
+    <Path d="m14.8 9.2 2.4-4.4.5 4.3M9.6 9.3 8.4 5.8l3.4 2.3" fill={color} />
+    <Circle cx="17.1" cy="12.2" r=".65" fill="#071526" />
+  </Svg>;
+  return <MaterialDesignIcons name={getCrestIconName(name)} color={color} size={size} style={style} />;
 }
 
 export function PlayerAvatar({ config = {}, size = 150, style, crestConfig, initials = 'FC' }) {

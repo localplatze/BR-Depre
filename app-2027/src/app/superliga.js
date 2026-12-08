@@ -7,7 +7,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 import { makeTeamInitials, PlayerAvatar, PlayerCrest } from '../components/IdentityArt';
 import { DEFAULT_AVATAR_CONFIG, normalizeAvatarConfig } from '../components/avatar-engine/config';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
-import { database, get, onValue, ref } from '../services/firebaseDatabase';
+import { database, equalTo, get, onValue, orderByChild, query, ref } from '../services/firebaseDatabase';
 import { calculateUserRoundScore, isCompletedRound } from '../utils/restaUm';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
@@ -21,10 +21,11 @@ const TABS = [
 
 export default function SuperligaScreen() {
   const router = useRouter();
-  const [phase, setPhase] = useState('regular');
+  const [phase, setPhase] = useState(null);
   const [seasonData, setSeasonData] = useState(null);
   const [seasonStatus, setSeasonStatus] = useState(null);
   const [seasonMembers, setSeasonMembers] = useState({});
+  const [liveRounds, setLiveRounds] = useState([]);
   const [users, setUsers] = useState({});
   const [teams, setTeams] = useState({});
   const [playerUid, setPlayerUid] = useState(null);
@@ -60,6 +61,9 @@ export default function SuperligaScreen() {
       stops.push(onValue(ref(database, `seasons/${SEASON}/members`), (snapshot) => {
         if (alive) { setSeasonMembers(snapshot.val() || {}); setLoadingMembers(false); }
       }, () => { if (alive) { setError(true); setLoadingMembers(false); } }));
+      stops.push(onValue(query(ref(database, `seasons/${SEASON}/rounds`), orderByChild('status'), equalTo(1)), (snapshot) => {
+        if (alive) setLiveRounds(Object.entries(snapshot.val() || {}).map(([id, round]) => ({ id, ...round })));
+      }, () => { if (alive) setError(true); }));
     });
     return () => {
       alive = false;
@@ -86,17 +90,27 @@ export default function SuperligaScreen() {
   const profilesLoaded = rosterIds.every((id) => Object.prototype.hasOwnProperty.call(users, id));
   const loading = loadingLeague || loadingMembers || !profilesLoaded;
   const teamIds = useMemo(() => [...new Set(Object.values(users).map((user) => user?.teamId || user?.team).filter(Boolean))].sort(), [users]);
-  const regularParticipantIds = useMemo(() => participantIds(regular.participants).filter((id) => eligibleIds.has(id)), [regular, eligibleIds]);
-  const regularRows = useMemo(() => standingsRows(regular.standings || regular.table, users, eligibleIds, undefined, teams, regularParticipantIds.length ? regularParticipantIds : [...eligibleIds]), [regular, users, teams, eligibleIds, regularParticipantIds]);
+  const regularRows = useMemo(() => standingsRows(regular.standings || regular.table, users, eligibleIds, undefined, teams, [...eligibleIds]), [regular, users, teams, eligibleIds]);
+  const regularLiveRound = useMemo(() => phaseLiveRound(liveRounds, 'regular', regular.status, displayData?.config?.roundStages), [liveRounds, regular.status, displayData]);
+  const regularLive = Boolean(regularLiveRound && hasLiveRoundProgress(regularLiveRound));
+  const regularDisplayRows = useMemo(() => regularLive ? addLiveRoundPoints(regularRows, regularLiveRound) : regularRows, [regularRows, regularLiveRound, regularLive]);
   const top8Ids = useMemo(() => participantIds(top8.participants), [top8.participants]);
   const eligibleTop8Ids = useMemo(() => top8Ids.filter((id) => eligibleIds.has(id)), [top8Ids, eligibleIds]);
   const top8Rows = useMemo(() => standingsRows(top8.standings || top8.table, users, eligibleTop8Ids, top8.startingBonus || top8.startingBonusByUid, teams, eligibleTop8Ids), [top8, users, eligibleTop8Ids, teams]);
+  const top8LiveRound = useMemo(() => phaseLiveRound(liveRounds, 'top8', top8.status, displayData?.config?.roundStages), [liveRounds, top8.status, displayData]);
+  const top8Live = Boolean(top8LiveRound && hasLiveRoundProgress(top8LiveRound));
+  const top8DisplayRows = useMemo(() => top8Live ? addLiveRoundPoints(top8Rows, top8LiveRound) : top8Rows, [top8Rows, top8LiveRound, top8Live]);
   const secondaryIds = useMemo(() => participantIds(secondary.participants).filter((id) => eligibleIds.has(id)), [secondary, eligibleIds]);
   const secondaryRows = useMemo(() => standingsRows(secondary.standings || secondary.table, users, secondaryIds, undefined, teams, secondaryIds), [secondary, users, secondaryIds, teams]);
+  const secondaryLiveRound = useMemo(() => phaseLiveRound(liveRounds, 'secondary', secondary.status, displayData?.config?.roundStages), [liveRounds, secondary.status, displayData]);
+  const secondaryLive = Boolean(secondaryLiveRound && hasLiveRoundProgress(secondaryLiveRound));
+  const secondaryDisplayRows = useMemo(() => secondaryLive ? addLiveRoundPoints(secondaryRows, secondaryLiveRound) : secondaryRows, [secondaryRows, secondaryLiveRound, secondaryLive]);
   const cutoff = Number(regular.cutoffBrasileiraoRound || displayData?.config?.cutoffBrasileiraoRound || 30);
   const currentBrazilRound = Number(regular.currentBrasileiraoRound || regular.brasileiraoRoundNumber || regular.brasileiraoRound || 0);
   const phaseStatuses = [regular.status, top8.status, secondary.status];
   const showSeasonSetup = !displayData || phaseStatuses.every((status) => !status);
+  const splitStageAvailable = isPhaseActive(top8.status) || isPhaseFinished(top8.status) || isPhaseActive(secondary.status) || isPhaseFinished(secondary.status);
+  const selectedPhase = phase || (splitStageAvailable ? eligibleTop8Ids.includes(uid) ? 'top8' : secondaryIds.includes(uid) ? 'secondary' : 'regular' : 'regular');
   const regularClosed = isPhaseFinished(regular.status);
   const cutoffProgress = regularClosed ? 100 : Math.min(100, Math.max(0, (currentBrazilRound / cutoff) * 100));
 
@@ -174,9 +188,9 @@ export default function SuperligaScreen() {
         </View>
 
         {error && <View style={styles.errorBanner}><MaterialDesignIcons name="cloud-alert-outline" size={18} color="#FFB5A9" /><Text style={styles.errorText}>Não consegui atualizar a classificação. Confira sua conexão.</Text></View>}
-        <View style={styles.phaseTabs}>
+        {splitStageAvailable && <View style={styles.phaseTabs}>
           {TABS.map(([key, label, icon]) => {
-            const selected = phase === key;
+            const selected = selectedPhase === key;
             const status = phaseStatus(key, regular, top8, secondary);
             return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setPhase(key)} style={[styles.phaseTab, selected && styles.phaseTabSelected]}>
               <MaterialDesignIcons name={icon} size={17} color={selected ? '#071B38' : '#91A9C7'} />
@@ -184,14 +198,14 @@ export default function SuperligaScreen() {
               <Text style={[styles.phaseTabStatus, selected && styles.phaseTabStatusSelected]}>{status}</Text>
             </Pressable>;
           })}
-        </View>
+        </View>}
 
         {loading ? <View style={styles.loading}><ActivityIndicator color="#A6F16A" size="large" /><Text style={styles.loadingText}>Buscando a classificação…</Text></View> : (
-          phase === 'regular'
-            ? <RegularSeasonPanel data={regular} rows={regularRows} uid={uid} cutoff={cutoff} configured={!showSeasonSetup} teams={teams} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'regular')} />
-            : phase === 'top8'
-            ? <Top8Panel data={top8} rows={top8Rows} uid={uid} teams={teams} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'top8')} />
-              : <SecondaryPanel data={secondary} rows={secondaryRows} teams={teams} uid={uid} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'secondary')} />
+          selectedPhase === 'regular'
+            ? <RegularSeasonPanel data={regular} rows={regularDisplayRows} uid={uid} cutoff={cutoff} configured={!showSeasonSetup} teams={teams} liveRound={regularLive ? regularLiveRound : null} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'regular')} />
+            : selectedPhase === 'top8'
+            ? <Top8Panel data={top8} rows={top8DisplayRows} uid={uid} teams={teams} liveRound={top8Live ? top8LiveRound : null} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'top8')} />
+              : <SecondaryPanel data={secondary} rows={secondaryDisplayRows} teams={teams} uid={uid} liveRound={secondaryLive ? secondaryLiveRound : null} onSelectPlayer={(row, position) => openPlayerDetails(row, position, 'secondary')} />
         )}
 
         <View style={styles.rulesStrip}>
@@ -226,10 +240,10 @@ export default function SuperligaScreen() {
   );
 }
 
-function RegularSeasonPanel({ data, rows, uid, cutoff, configured, teams, onSelectPlayer }) {
+function RegularSeasonPanel({ data, rows, uid, cutoff, configured, teams, liveRound, onSelectPlayer }) {
   const status = phaseStatus('regular', data, {}, {});
   const closed = isPhaseFinished(data.status);
-  const hasPublishedStandings = hasStandingsData(data.standings || data.table);
+  const hasPublishedStandings = hasStandingsData(data.standings || data.table) || Boolean(liveRound);
   return <View style={styles.panel}>
     <View style={styles.panelHeading}>
       <View><Text style={styles.panelTitle}>{hasPublishedStandings ? 'Classificação geral' : 'Jogadores aptos'}</Text><Text style={styles.panelSub}>{hasPublishedStandings ? `Brasileirão · corte na ${cutoff}ª rodada` : `Superliga 2027 · corte na ${cutoff}ª rodada`}</Text></View>
@@ -264,15 +278,15 @@ function RegularSeasonPanel({ data, rows, uid, cutoff, configured, teams, onSele
           </Pressable>
         </View>;
       })}
-      <View style={styles.tableFooter}><Text style={styles.tableFooterCopy}>{!hasPublishedStandings ? 'A classificação começa quando os pontos da temporada forem publicados.' : closed ? `Classificação congelada após o corte da ${cutoff}ª rodada` : 'Zona de risco provisória: os quatro últimos após o corte recebem registro de rebaixamento.'}</Text></View>
+      <View style={styles.tableFooter}><Text style={styles.tableFooterCopy}>{liveRound ? 'Classificação parcial: os pontos da rodada entram na tabela antes do encerramento.' : !hasPublishedStandings ? 'A classificação começa quando os pontos da temporada forem publicados.' : closed ? `Classificação congelada após o corte da ${cutoff}ª rodada` : 'Zona de risco provisória: os quatro últimos após o corte recebem registro de rebaixamento.'}</Text></View>
     </>}
   </View>;
 }
 
-function Top8Panel({ data, rows, uid, teams, onSelectPlayer }) {
+function Top8Panel({ data, rows, uid, teams, liveRound, onSelectPlayer }) {
   const active = isPhaseActive(data.status);
   const unlocked = isPhaseUnlocked(data.status);
-  const hasPublishedStandings = hasStandingsData(data.standings || data.table);
+  const hasPublishedStandings = hasStandingsData(data.standings || data.table) || Boolean(liveRound);
   const bonuses = data.startingBonusByPosition || { 1: 6, 2: 4, 3: 2, 4: 1 };
   const bonusCopy = [1, 2, 3, 4].map((position) => `${position}º +${Number(bonuses[position] || 0)}`).join(' · ');
   return <View style={[styles.panel, styles.topPanel]}>
@@ -280,6 +294,7 @@ function Top8Panel({ data, rows, uid, teams, onSelectPlayer }) {
       <View><Text style={styles.panelTitle}>Liga do Top 8</Text><Text style={styles.panelSub}>Pontos corridos até a última rodada</Text></View>
       <StatusPill label={phaseStatus('top8', {}, data, {})} active={active} />
     </View>
+      {liveRound && <LiveRoundNotice round={liveRound} />}
     {!unlocked ? <EmptyPhase title="Oito vagas. Uma liga só deles." detail="A Liga do Top 8 começa depois que a fase geral for encerrada e segue em pontos corridos até o fim da temporada." icon="trophy-outline" /> : <>
       <View style={styles.bonusCard}><MaterialDesignIcons name="rocket-launch-outline" size={21} color="#B9F276" /><View style={styles.bonusCopy}><Text style={styles.bonusTitle}>BÔNUS DE LARGADA</Text><Text style={styles.bonusDetail}>{bonusCopy} pontos</Text></View></View>
       {!hasPublishedStandings && rows.length > 0 && <Text style={styles.tableNotice}>Pontos ainda não publicados · classificados e bônus de largada</Text>}
@@ -288,15 +303,16 @@ function Top8Panel({ data, rows, uid, teams, onSelectPlayer }) {
   </View>;
 }
 
-function SecondaryPanel({ data, rows, teams, uid, onSelectPlayer }) {
+function SecondaryPanel({ data, rows, teams, uid, liveRound, onSelectPlayer }) {
   const active = isPhaseActive(data.status);
   const unlocked = isPhaseUnlocked(data.status);
-  const hasPublishedStandings = hasStandingsData(data.standings || data.table);
+  const hasPublishedStandings = hasStandingsData(data.standings || data.table) || Boolean(liveRound);
   return <View style={[styles.panel, styles.secondaryPanel]}>
     <View style={styles.panelHeading}>
       <View><Text style={styles.panelTitle}>Classificação do X-Salada</Text><Text style={styles.panelSub}>Pontos corridos · prêmio simbólico</Text></View>
       <StatusPill label={phaseStatus('secondary', {}, {}, data)} active={active} />
     </View>
+      {liveRound && <LiveRoundNotice round={liveRound} />}
     {!unlocked ? <EmptyPhase title="A disputa começa após o corte" detail="Os jogadores fora do Top 8 formam uma liga independente por pontos corridos." icon="table-large" /> : <>
       {!hasPublishedStandings && rows.length > 0 && <Text style={styles.tableNotice}>Pontos ainda não publicados · participantes definidos</Text>}
       {rows.length ? <StandingsList rows={rows} uid={uid} teams={teams} published={hasPublishedStandings} onSelectPlayer={onSelectPlayer} /> : <EmptyPhase title="Os participantes ainda não foram definidos" detail="A tabela do X-Salada aparecerá aqui depois que os participantes forem configurados." icon="table-large" />}
@@ -336,6 +352,17 @@ function StatusPill({ label, active }) {
   return <View style={[styles.statusPill, active && styles.statusPillActive]}><View style={[styles.statusDot, active && styles.statusDotActive]} /><Text style={[styles.statusText, active && styles.statusTextActive]}>{label}</Text></View>;
 }
 
+function LiveRoundNotice({ round }) {
+  const roundLabel = round.roundNumber || round.number || round.name || round.id;
+  return <View style={styles.liveRoundNotice}>
+    <View style={styles.liveRoundDot} />
+    <View style={styles.liveRoundCopy}>
+      <Text style={styles.liveRoundTitle}>CLASSIFICAÇÃO AO VIVO · RODADA {roundLabel}</Text>
+      <Text style={styles.liveRoundDetail}>Parciais incluídas; a pontuação pode mudar até o fim dos jogos.</Text>
+    </View>
+  </View>;
+}
+
 function standingsRows(raw, users, participantFilter, bonuses = {}, teams = {}, fallbackIds = []) {
   const entries = !raw
     ? fallbackIds.map((uid) => [uid, { uid, points: 0, roundPoints: 0 }])
@@ -345,7 +372,7 @@ function standingsRows(raw, users, participantFilter, bonuses = {}, teams = {}, 
   const listedIds = new Set(entries.map(([id, entry]) => entry?.playerId || entry?.uid || entry?.userId || id));
   fallbackIds.forEach((uid) => { if (!listedIds.has(uid)) entries.push([uid, { uid, points: 0, roundPoints: 0 }]); });
   const filter = participantFilter instanceof Set ? participantFilter : Array.isArray(participantFilter) ? new Set(participantFilter) : null;
-  return entries.map(([uid, entry]) => {
+  const rows = entries.map(([uid, entry]) => {
     const playerId = entry?.playerId || entry?.uid || entry?.userId || uid;
     const user = users[playerId] || {};
     const oldTeam = teams[user.teamId || user.team] || {};
@@ -363,11 +390,42 @@ function standingsRows(raw, users, participantFilter, bonuses = {}, teams = {}, 
       savedPosition: Number(entry?.position) || 999,
       player: user,
     };
-  }).filter((entry) => !filter || filter.has(entry.uid))
-    .sort((a, b) => b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition);
+  }).filter((entry) => !filter || filter.has(entry.uid));
+  const previousRoundRanks = new Map([...rows]
+    .sort((a, b) => (b.points - b.roundPoints) - (a.points - a.roundPoints) || a.previousPosition - b.previousPosition)
+    .map((row, index) => [row.uid, index + 1]));
+  rows.forEach((row) => {
+    if (row.previousPosition === 999) row.previousPosition = previousRoundRanks.get(row.uid) || 999;
+  });
+  return rows.sort(compareStandings);
 }
 
 function hasStandingsData(value) { return Array.isArray(value) ? value.length > 0 : Boolean(value && typeof value === 'object' && Object.keys(value).length); }
+function phaseLiveRound(rounds, phase, status, configuredStages) {
+  if (!isPhaseActive(status)) return null;
+  return rounds.find((round) => roundBelongsToPhase(round, phase, configuredStages)) || null;
+}
+function hasLiveRoundProgress(round) {
+  const matches = Array.isArray(round?.matches) ? round.matches : Object.values(round?.matches || {});
+  return matches.some((match) => {
+    const official = match?.finalResult;
+    if (official && Number.isInteger(Number(official.homeScore)) && Number.isInteger(Number(official.awayScore))) return true;
+    return ['LIVE', 'HT'].includes(match?.liveStatus)
+      && isScoreValue(match?.liveScore?.home)
+      && isScoreValue(match?.liveScore?.away);
+  });
+}
+function isScoreValue(value) { return value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)) && Number(value) >= 0; }
+function addLiveRoundPoints(rows, round) {
+  const previousRoundRanks = new Map([...rows]
+    .sort((a, b) => b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition)
+    .map((row, index) => [row.uid, index + 1]));
+  return rows.map((row) => {
+    const roundPoints = calculateUserRoundScore(round, row.uid, { includeLive: true });
+    return { ...row, points: row.points + roundPoints, roundPoints, previousPosition: previousRoundRanks.get(row.uid) || row.previousPosition, liveRoundPoints: roundPoints };
+  }).sort(compareStandings);
+}
+function compareStandings(a, b) { return b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition; }
 function roundBelongsToPhase(round, phase, configuredStages) {
   const raw = round.superligaStages ?? round.superligaStage ?? configuredStages?.[round.id];
   const stages = Array.isArray(raw) ? raw : raw ? [raw] : [];
@@ -450,6 +508,11 @@ const styles = StyleSheet.create({
   statusDotActive: { backgroundColor: '#A6F16A' },
   statusText: { color: '#B3C2D3', fontSize: 7, fontWeight: '900', letterSpacing: .4 },
   statusTextActive: { color: '#C9F5A3' },
+  liveRoundNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 10, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, backgroundColor: 'rgba(24,87,67,.34)', borderWidth: 1, borderColor: 'rgba(91,199,137,.38)' },
+  liveRoundDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#69E69B' },
+  liveRoundCopy: { flex: 1, gap: 2 },
+  liveRoundTitle: { color: '#A8F2C0', fontSize: 8, fontWeight: '900', letterSpacing: .45 },
+  liveRoundDetail: { color: '#BED8CA', fontSize: 9, lineHeight: 13 },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginBottom: 9 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   legendMark: { width: 9, height: 9, borderRadius: 3 },
