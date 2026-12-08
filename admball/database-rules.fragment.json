@@ -17,6 +17,22 @@
           }
         }
       }
+    },
+    "signals": {
+      "$roomId": {
+        ".write": "auth != null && !newData.exists() && (root.child('admball/rooms').child($roomId).child('hostUid').val() === auth.uid)",
+        "$uid": {
+          ".read": "auth != null && (root.child('admball/rooms').child($roomId).child('hostUid').val() === auth.uid || (auth.uid === $uid && root.child('admball/rooms').child($roomId).child('players').child($uid).exists()))",
+          "offer": {
+            ".write": "auth != null && (root.child('admball/rooms').child($roomId).child('hostUid').val() === auth.uid) && root.child('admball/rooms').child($roomId).child('players').child($uid).exists()",
+            ".validate": "newData.hasChildren(['nonce','description']) && newData.child('nonce').isString() && newData.child('nonce').val().length <= 64 && newData.child('description/type').val() === 'offer' && newData.child('description/sdp').isString() && newData.child('description/sdp').val().length <= 16000"
+          },
+          "answer": {
+            ".write": "auth != null && auth.uid === $uid && root.child('admball/rooms').child($roomId).child('players').child($uid).exists()",
+            ".validate": "newData.hasChildren(['nonce','description']) && newData.child('nonce').val() === data.parent().child('offer/nonce').val() && newData.child('description/type').val() === 'answer' && newData.child('description/sdp').isString() && newData.child('description/sdp').val().length <= 16000"
+          }
+        }
+      }
     }
   }
 }

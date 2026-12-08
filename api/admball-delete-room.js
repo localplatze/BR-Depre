@@ -27,7 +27,10 @@ export default async function handler(req, res) {
     const isAdmin = adminSnapshot.val() === true;
     if (!isHost && !isAdmin) return res.status(403).json({ error: 'Somente o anfitrião ou um administrador pode apagar esta sala.' });
 
-    await roomRef.remove();
+    await db.ref().update({
+      [`admball/rooms/${roomId}`]: null,
+      [`admball/signals/${roomId}`]: null,
+    });
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error('[ADMBallDeleteRoom] Falha ao apagar sala:', error?.message || error);

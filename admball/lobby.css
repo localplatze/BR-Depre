@@ -749,6 +749,30 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+#gameRtcStatus:not(:empty) {
+  position: absolute;
+  z-index: 9;
+  top: 53px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 75%;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #081725e8;
+  color: #f1f7fd;
+  font-size: 11px;
+  pointer-events: none;
+}
+.game .pitch-scene.physical-pitch {
+  inset: 50% auto auto 50%;
+  box-sizing: content-box;
+  border: 0;
+  border-radius: 8px;
+}
+.physical-pitch .actor[hidden] { display: none; }
+.physical-pitch .actor { min-width: 0; aspect-ratio: 1; }
+.physical-pitch .actor.self { transform: translate(-50%, -50%); }
 
 .shell:has(.browser-heading) {
   min-height: 100dvh;

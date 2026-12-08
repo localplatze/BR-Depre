@@ -1,0 +1,155 @@
+export const MODES = {
+  1: { width: 840, height: 400, goal: 120, circle: 70 },
+  2: { width: 960, height: 460, goal: 130, circle: 80 },
+  3: { width: 1100, height: 520, goal: 145, circle: 90 },
+  4: { width: 1240, height: 580, goal: 160, circle: 100 },
+};
+
+export const PHYSICS = {
+  hz: 60, playerRadius: 15, ballRadius: 10, postRadius: 8,
+  playerInvMass: .5, ballInvMass: 1, margin: 45, netDepth: 40,
+  acceleration: .12, maxSpeed: 3.2, playerDrag: .96, ballDrag: .99,
+  playerBounce: .5, ballBounce: .85, netBounce: .22,
+  sprintFactor: 1.45, drain: 35, recharge: 20, rechargeDelay: .8,
+  reach: 27, shot: 8.5, pass: 5.2,
+};
+
+const P = PHYSICS;
+export function fieldMode(size) { return MODES[size] || MODES[1]; }
+
+export function kickoff(players, mode) {
+  const positions = {};
+  for (const team of ['blue', 'red']) {
+    const side = Object.values(players).filter(player => !player.spectator && player.team === team);
+    side.forEach((player, index) => {
+      positions[player.uid] = {
+        x: mode.width * (team === 'blue' ? -.31 : .31),
+        y: (index - (side.length - 1) / 2) * 48,
+        vx: 0, vy: 0, stamina: 100, recharge: 0,
+      };
+    });
+  }
+  return positions;
+}
+
+function collide(a, b, radius, invA, invB, bounce) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance >= radius) return false;
+  const nx = distance ? dx / distance : 1;
+  const ny = distance ? dy / distance : 0;
+  const correction = (radius - distance) / (invA + invB);
+  a.x -= nx * correction * invA;
+  a.y -= ny * correction * invA;
+  if (invB) {
+    b.x += nx * correction * invB;
+    b.y += ny * correction * invB;
+  }
+  const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  if (closing < 0) {
+    const impulse = -(1 + bounce) * closing / (invA + invB);
+    a.vx -= nx * impulse * invA;
+    a.vy -= ny * impulse * invA;
+    if (invB) {
+      b.vx += nx * impulse * invB;
+      b.vy += ny * impulse * invB;
+    }
+  }
+  return true;
+}
+
+function wall(body, coordinate, velocity, low, high, bounce) {
+  if (body[coordinate] < low) {
+    body[coordinate] = low;
+    if (body[velocity] < 0) body[velocity] *= -bounce;
+  } else if (body[coordinate] > high) {
+    body[coordinate] = high;
+    if (body[velocity] > 0) body[velocity] *= -bounce;
+  }
+}
+
+function accelerate(body, input) {
+  const running = input.sprint && body.stamina > 0;
+  if (running) {
+    body.stamina = Math.max(0, body.stamina - P.drain / P.hz);
+    body.recharge = P.rechargeDelay;
+  } else {
+    body.recharge = Math.max(0, body.recharge - 1 / P.hz);
+    if (body.recharge === 0) body.stamina = Math.min(100, body.stamina + P.recharge / P.hz);
+  }
+  const boost = running ? P.sprintFactor : 1;
+  const drag = P.playerDrag;
+  body.vx = body.vx * drag + input.x * P.acceleration * boost;
+  body.vy = body.vy * drag + input.y * P.acceleration * boost;
+  const speed = Math.hypot(body.vx, body.vy);
+  const limit = P.maxSpeed * boost;
+  if (speed > limit) {
+    body.vx *= limit / speed;
+    body.vy *= limit / speed;
+  }
+}
+
+export function stepMatch(state, mode, inputs, actions, onTouch) {
+  const halfX = mode.width / 2, halfY = mode.height / 2, opening = mode.goal / 2;
+  const { ball, positions } = state;
+  const entries = Object.entries(positions);
+  const posts = [-halfX, halfX].flatMap(x => [-opening, opening].map(y => ({ x, y, vx: 0, vy: 0 })));
+  const idle = { x: 0, y: 0, sprint: false };
+  for (const [uid, body] of entries) {
+    const input = inputs.get(uid) || idle;
+    accelerate(body, input);
+    const action = actions.get(uid);
+    if (!state.goalSide && action) {
+      const dx = ball.x - body.x, dy = ball.y - body.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance <= P.reach) {
+        const moving = action === 'pass' && Math.hypot(input.x, input.y) > .05;
+        const x = moving ? input.x : dx, y = moving ? input.y : dy;
+        const length = Math.hypot(x, y) || 1;
+        const power = action === 'pass' ? P.pass : P.shot;
+        ball.vx += x / length * power;
+        ball.vy += y / length * power;
+        if (action === 'shot') { body.vx *= .85; body.vy *= .85; }
+        onTouch(uid);
+      }
+    }
+  }
+  actions.clear();
+  ball.vx *= P.ballDrag;
+  ball.vy *= P.ballDrag;
+  const speed = Math.hypot(ball.vx, ball.vy);
+  const slices = Math.max(2, Math.ceil(speed / 5));
+  const goalBefore = state.goalSide;
+  for (let step = 0; step < slices; step++) {
+    for (const [, body] of entries) { body.x += body.vx / slices; body.y += body.vy / slices; }
+    ball.x += ball.vx / slices;
+    ball.y += ball.vy / slices;
+    for (let i = 0; i < entries.length; i++) {
+      const [uid, body] = entries[i];
+      for (let j = i + 1; j < entries.length; j++) {
+        collide(body, entries[j][1], 2 * P.playerRadius, P.playerInvMass, P.playerInvMass, .3);
+      }
+      for (const post of posts) collide(body, post, P.playerRadius + P.postRadius, P.playerInvMass, 0, P.playerBounce);
+      if (!state.goalSide && collide(ball, body, P.ballRadius + P.playerRadius, P.ballInvMass, P.playerInvMass, .22)) onTouch(uid);
+      const limitX = halfX + P.margin - P.playerRadius, limitY = halfY + P.margin - P.playerRadius;
+      wall(body, 'x', 'vx', -limitX, limitX, P.playerBounce);
+      wall(body, 'y', 'vy', -limitY, limitY, P.playerBounce);
+    }
+    for (const post of posts) collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
+    if (state.goalSide) {
+      const back = halfX + P.netDepth - P.ballRadius;
+      const front = halfX + P.ballRadius;
+      wall(ball, 'x', 'vx', state.goalSide > 0 ? front : -back, state.goalSide > 0 ? back : -front, P.netBounce);
+      wall(ball, 'y', 'vy', -opening + P.ballRadius, opening - P.ballRadius, P.netBounce);
+    } else {
+      if (Math.abs(ball.y) > opening - P.ballRadius) {
+        wall(ball, 'x', 'vx', -halfX + P.ballRadius, halfX - P.ballRadius, P.ballBounce);
+      }
+      wall(ball, 'y', 'vy', -halfY + P.ballRadius, halfY - P.ballRadius, P.ballBounce);
+      if (Math.abs(ball.x) >= halfX + P.ballRadius && Math.abs(ball.y) <= opening - P.ballRadius) {
+        state.goalSide = Math.sign(ball.x);
+      }
+    }
+  }
+  return !goalBefore && state.goalSide ? (state.goalSide > 0 ? 'blue' : 'red') : null;
+}
