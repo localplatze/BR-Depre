@@ -696,3 +696,33 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .game .match-ball { width: clamp(19px, 4.9dvh, 34px); }
 .game .actions button:is(#kick, #pass, #sprint) { opacity: .78; }
 .game .actions button:is(#kick, #pass, #sprint):is(:active, :focus-visible) { opacity: 1; }
+
+.shell:has(.browser-heading) {
+  min-height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(180deg,#081a31e8,#102b47aa 55%,#07182dec);
+}
+.shell:has(.browser-heading) > header { padding: 0 0 6px; }
+.browser-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap; }
+.browser-heading h1 { margin: 0; font-size: clamp(23px, 5dvh, 42px); letter-spacing: -.035em; }
+.browser-heading .toolbar { margin: 0; gap: 8px; }
+.browser-heading button { min-height: 38px; padding: 6px 12px; }
+.browser-heading ~ #rooms { display: grid; gap: 8px; }
+.browser-heading ~ #rooms > .room { margin: 0; }
+#roomPages:not([hidden]) { display: flex; justify-content: center; align-items: center; gap: 12px; font-size: 12px; }
+#roomPages button { min-height: 34px; padding: 4px 12px; border: 1px solid #729ab975; border-radius: 8px; background: #123751; font-weight: 800; }
+#roomPages button:disabled { opacity: .45; cursor: default; }
+@media (max-height: 539px) {
+  .shell:has(.browser-heading) .mark { width: 32px; height: 32px; }
+  .shell:has(.browser-heading) .brand small { display: none; }
+  .browser-heading ~ #rooms .open-match { padding: 8px 12px; gap: 4px 10px; }
+  .browser-heading ~ #rooms .room-host-row { min-height: 32px; padding-block: 0; }
+  .browser-heading ~ #rooms .room-side { min-height: 0; padding: 5px 8px; }
+  .browser-heading ~ #rooms .room-roster { min-height: 24px; gap: 3px; }
+  .browser-heading ~ #rooms .room-member { padding-block: 1px; }
+  .browser-heading ~ #rooms .room-team-join { min-height: 32px; margin-top: 4px; }
+}

@@ -66,11 +66,64 @@ async function restoreBrowserSession(user){
 }
 const gameUrl=location.href;
 function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>FUTEBOL ENTRE AMIGOS</small></div></div></header><section class="welcome"><div class="eyebrow">MINIJOGOS · BR-DEPRESSÃO</div><h1>Partiu pro jogo?</h1><p>Entre com a mesma conta do app para encontrar salas, jogar e acompanhar os resultados.</p></section><form class="login-card" id="browserLogin"><label>Email<input id="loginEmail" type="email" autocomplete="username" placeholder="voce@email.com" required></label><label>Senha<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required></label><button class="primary" type="submit">Entrar e ver salas</button><div class="login-error" role="alert">${esc(root.dataset.error||'')}</div><small>Este acesso é para testar o ADMBall no navegador com sua conta do app.</small></form>`;document.querySelector('#browserLogin').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;button.textContent='Entrando…';root.dataset.error='';try{const credential=await signInWithEmailAndPassword(auth,document.querySelector('#loginEmail').value.trim(),document.querySelector('#loginPassword').value);const fields=['name','customTeamName','shieldUrl','shieldConfig','useCustomShield'];const values=await Promise.all(fields.map(field=>get(ref(db,`users/${credential.user.uid}/${field}`)).then(s=>s.val()).catch(()=>null)));const p=Object.fromEntries(fields.map((field,i)=>[field,values[i]]));connectionState='connecting';identify({uid:credential.user.uid,name:p.name||credential.user.displayName||'Jogador',teamName:p.customTeamName||'Time sem nome',shield:p.useCustomShield&&p.shieldConfig?{config:p.shieldConfig}:{url:p.shieldUrl||p.favoriteTeam?.logo||null}});subscribeRooms()}catch(error){root.dataset.error=error.code==='auth/invalid-credential'?'Email ou senha incorretos.':error.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde um pouco e tente novamente.':'Não foi possível entrar. Confira sua conexão e os dados.';render()}};return}
-const list=Object.entries(rooms).filter(([,r])=>r&&r.status!=='finished').sort((a,b)=>(b[1].createdAt||0)-(a[1].createdAt||0));
-root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><section class="intro"><h1>Escolha sua partida</h1><p>Entre em campo com a turma ou acompanhe uma partida ao vivo.</p></section><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button><button class="tab" id="history">Resultados</button></div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms">${connectionState!=='ready'?'':list.length?list.map(([id,r])=>roomMarkup(id,r)).join(''):`<div class="empty"><strong>Nenhuma sala aberta</strong>Crie uma partida para chamar a turma.</div>`}</div><div class="notice">Salas sincronizadas em tempo real. As partidas e placares são coordenados pelo anfitrião da sala.</div>`;
-document.querySelector('#useBrowserLogin')?.addEventListener('click',()=>{browserLoginChosen=true;me=null;root.dataset.error='';render()});document.querySelector('#create').onclick=createDialog;document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>join(b.dataset.join,b.dataset.team,false));document.querySelectorAll('[data-watch]').forEach(b=>b.onclick=()=>join(b.dataset.watch,null,true));document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteHostedRoom(b.dataset.delete));document.querySelector('#history').onclick=showHistory;document.querySelector('#available').onclick=showAvailable;
+root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>Partidas</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button><button class="tab" id="history">Resultados</button></div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
+document.querySelector('#useBrowserLogin')?.addEventListener('click',()=>{browserLoginChosen=true;me=null;root.dataset.error='';render()});document.querySelector('#create').onclick=createDialog;
+document.querySelector('#available').onclick=()=>selectRoomTab(false);
+document.querySelector('#history').onclick=()=>selectRoomTab(true);
+renderRoomPage();
 }
-function showAvailable(){document.querySelectorAll('.tabs .tab').forEach(b=>b.classList.toggle('active',b.id==='available'));const list=Object.entries(rooms).filter(([,r])=>r&&r.status!=='finished').sort((a,b)=>(b[1].createdAt||0)-(a[1].createdAt||0));document.querySelector('#rooms').innerHTML=list.length?list.map(([id,r])=>roomMarkup(id,r)).join(''):'<div class="empty"><strong>Nenhuma sala aberta</strong>Crie uma partida para chamar a turma.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>join(b.dataset.join,b.dataset.team,false));document.querySelectorAll('[data-watch]').forEach(b=>b.onclick=()=>join(b.dataset.watch,null,true));document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteHostedRoom(b.dataset.delete))}
+
+let roomPage = 0;
+let roomHistory = false;
+
+function selectRoomTab(history) {
+  roomHistory = history;
+  roomPage = 0;
+  renderRoomPage();
+}
+
+function showAvailable() {
+  selectRoomTab(false);
+}
+
+function renderRoomPage() {
+  const container = root.querySelector('#rooms');
+  const pager = root.querySelector('#roomPages');
+  if (!container || !pager) return;
+  for (const [id, selected] of [['available', !roomHistory], ['history', roomHistory]]) {
+    const button = root.querySelector('#' + id);
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', selected);
+  }
+  if (connectionState !== 'ready') return;
+
+  const entries = Object.entries(rooms)
+    .filter(([, room]) => room && (room.status === 'finished') === roomHistory)
+    .sort(([, a], [, b]) => (b.finishedAt || b.createdAt || 0) - (a.finishedAt || a.createdAt || 0));
+  const perPage = innerHeight < 560 || innerWidth < 620 ? 1 : innerHeight < 900 ? 2 : 3;
+  const pageCount = Math.max(1, Math.ceil(entries.length / perPage));
+  roomPage = Math.min(roomPage, pageCount - 1);
+  const page = entries.slice(roomPage * perPage, (roomPage + 1) * perPage);
+  container.innerHTML = page.length ? page.map(([id, room]) => roomHistory
+    ? `<article class="room result-card"><div><span class="badge">FINALIZADA</span><h2>${room.teamSize} × ${room.teamSize}</h2><p>Azul ${room.state?.score?.[0] ?? 0} — ${room.state?.score?.[1] ?? 0} Vermelho</p></div></article>`
+    : roomMarkup(id, room)).join('')
+    : roomHistory
+      ? '<div class="empty"><strong>Sem resultados ainda</strong>As partidas finalizadas aparecem aqui.</div>'
+      : '<div class="empty"><strong>Nenhuma sala aberta</strong>Crie uma sala para chamar a turma.</div>';
+  pager.hidden = pageCount === 1;
+  if (!pager.firstChild) pager.innerHTML = '<button type="button" data-step="-1">Anterior</button><span aria-live="polite"></span><button type="button" data-step="1">Próxima</button>';
+  pager.querySelector('span').textContent = `${roomPage + 1} de ${pageCount}`;
+  for (const button of pager.querySelectorAll('button')) {
+    const next = roomPage + Number(button.dataset.step);
+    button.disabled = next < 0 || next >= pageCount;
+    button.onclick = () => { roomPage = next; renderRoomPage(); };
+  }
+  for (const button of container.querySelectorAll('[data-join]')) button.onclick = () => join(button.dataset.join, button.dataset.team, false);
+  for (const button of container.querySelectorAll('[data-watch]')) button.onclick = () => join(button.dataset.watch, null, true);
+  for (const button of container.querySelectorAll('[data-delete]')) button.onclick = () => deleteHostedRoom(button.dataset.delete);
+}
+window.addEventListener('resize', renderRoomPage);
+
 function hostedRoom(){return Object.entries(rooms).find(([,r])=>r?.hostUid===me?.uid&&r.status!=='finished')}
 function roomMarkup(id,r){
   const players=Object.values(r.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red'),cap=r.teamSize||1,live=r.status==='playing',spectators=Object.values(r.players||{}).filter(p=>p.spectator).length,hostPlayer=r.players?.[r.hostUid]||{name:r.hostName||'Jogador'},canDelete=r.hostUid===me.uid||me.isAdmin,hasActions=live||canDelete;
@@ -226,7 +279,6 @@ function paintActors(players){
 }
 function renderActorAppearance(el,p,shieldSignature){el.replaceChildren();const avatar=avatarImageUrl(p),hasCrest=hasSelectedShield(p);el._avatarSrc=avatar;if(avatar){const img=document.createElement('img');img.className='actor-avatar-image';img.src=avatar;img.alt=`Avatar de ${p.name||'jogador'}`;el.append(img);if(hasCrest){const crest=document.createElement('span');crest.className='actor-crest';crest.innerHTML=shieldMarkup(p,'actor-crest-art');el.append(crest)}}else if(hasCrest)el.innerHTML=shieldMarkup(p,'actor-crest-art');else el.textContent=(p.name||'J').trim().slice(0,1).toUpperCase();const label=document.createElement('small');label.textContent=(p.name||'Jogador').slice(0,14);el.append(label);el._name=p.name;el._team=p.team;el._shieldSignature=shieldSignature;el._avatarSvg=p.avatarSvg}
 function finish(){cancelAnimationFrame(raf);raf=0;update(ref(db,`admball/rooms/${roomId}`),{status:'finished',finishedAt:Date.now()}).catch(()=>{});showRoom()}
-function showHistory(){document.querySelectorAll('.tabs .tab').forEach(b=>b.classList.toggle('active',b.id==='history'));const done=Object.entries(rooms).filter(([,r])=>r.status==='finished');document.querySelector('#rooms').innerHTML=done.length?done.map(([,r])=>`<article class="room result-card"><div><span class="badge">PARTIDA FINALIZADA</span><h2>${r.teamSize} × ${r.teamSize} · Resultado</h2><p>${(r.state?.score||[0,0]).join(' — ')}</p></div></article>`).join(''):'<div class="empty"><strong>Sem resultados ainda</strong>As partidas finalizadas aparecem aqui.</div>'}
 async function deleteHostedRoom(id){
   const room=rooms[id];
   if(!room||!(room.hostUid===me.uid||me.isAdmin))return;
