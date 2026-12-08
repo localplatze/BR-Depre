@@ -713,6 +713,42 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   user-select: none;
   opacity: .88;
 }
+.game { --touch-size: clamp(58px, min(19dvh, 16vw), 122px); }
+.game .match-ball { width: clamp(13px, 3.5dvh, 25px); }
+.game .actor { width: clamp(24px, 5.8dvh, 48px); height: auto; border-width: 2px; }
+.game .actor small { bottom: -16px; padding: 2px 4px; }
+.game .actor-crest { width: clamp(12px, 2.6dvh, 20px); height: auto; aspect-ratio: 1; }
+.game .pad { width: clamp(82px, min(26dvh, 27vw), 158px); }
+.game .actions button:is(#kick, #pass, #sprint) { opacity: .76; }
+.game .match-goal { top: 35%; height: 30%; }
+.game .match-goal-net {
+  background:
+    repeating-linear-gradient(45deg, #e9fff2a0 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, #e9fff290 0 1px, transparent 1px 6px),
+    linear-gradient(90deg, #061c1ccc, #20454055);
+}
+.game .match-goal-rail { height: 4%; }
+.game .actions #sprint::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: conic-gradient(transparent calc(var(--charge, 1) * 1turn), #061d25b3 0);
+  pointer-events: none;
+}
+#matchFps {
+  position: absolute;
+  z-index: 6;
+  left: max(9px, env(safe-area-inset-left));
+  top: 54px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #081725c9;
+  color: #e6f2fc;
+  font: 700 10px/1.2 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 
 .shell:has(.browser-heading) {
   min-height: 100dvh;

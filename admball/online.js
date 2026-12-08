@@ -4,7 +4,7 @@ import { getDatabase, ref, push, set, update, onValue, runTransaction, onDisconn
 import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 
 const app=initializeApp({apiKey:'AIzaSyBBrIiwL2sUVEPc8YBzdkJxPVyVVC5QN1M',authDomain:'brdepre.firebaseapp.com',databaseURL:'https://brdepre-default-rtdb.firebaseio.com',projectId:'brdepre',storageBucket:'brdepre.firebasestorage.app',messagingSenderId:'1077826896098',appId:'1:1077826896098:web:abe2b07a280a4852649ebb'}),auth=getAuth(app),db=getDatabase(app);
-const host=location.origin,root=document.querySelector('#lobby'),isNativeWebView=Boolean(window.ReactNativeWebView);let me=null,rooms={},selectedTeam=null,roomId=null,roomData=null,stopRoom=null,stopRooms=null,field=null,ctx=null,raf=0,last=0,heartbeat=null,axis={x:0,y:0},aim={x:0,y:0},sprint=false,ball={x:400,y:250,vx:0,vy:0},score=[0,0],endsAt=0,coin=null,localPos=null,simBall=null,simScore=null,simTouch=null,processedActions={},actorNodes=new Map(),cameraScale=1,cameraX=0,cameraY=0,lastKickAt=0,seenGoalEventId=null,goalBannerTimer=null,hostPlayerPrevious=new Map(), connectionState="connecting", browserLoginChosen=false,nativeIdentityTimedOut=false,identityAttempts=0,identityRetryTimer=null,identityTimeoutTimer=null,loginPromise=null,appearanceSyncPending=false;
+const host=location.origin,root=document.querySelector('#lobby'),isNativeWebView=Boolean(window.ReactNativeWebView);let me=null,rooms={},selectedTeam=null,roomId=null,roomData=null,stopRoom=null,stopRooms=null,field=null,ctx=null,raf=0,last=0,heartbeat=null,axis={x:0,y:0},aim={x:0,y:0},ball={x:400,y:250,vx:0,vy:0},score=[0,0],endsAt=0,coin=null,localPos=null,simBall=null,simScore=null,simTouch=null,processedActions={},actorNodes=new Map(),cameraScale=1,cameraX=0,cameraY=0,lastKickAt=0,seenGoalEventId=null,goalBannerTimer=null,hostPlayerPrevious=new Map(), connectionState="connecting", browserLoginChosen=false,nativeIdentityTimedOut=false,identityAttempts=0,identityRetryTimer=null,identityTimeoutTimer=null,loginPromise=null,appearanceSyncPending=false;
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Diagnóstico temporário da ponte de autenticação, sem registrar tokens.
 function authDiagnostic(stage,details={}){const allowed=['attempt','native','hasToken','playerPresent','status','apiError','hasCustomToken','authenticated','errorCode','errorType','roomCount','hasRoomId','uidMatches','webviewReady'];const safe=Object.fromEntries(Object.entries(details).filter(([key,value])=>allowed.includes(key)&&(typeof value==='boolean'||typeof value==='number'||typeof value==='string')).map(([key,value])=>[key,typeof value==='string'?value.slice(0,80):value]));console.info(`[ADMBallAuth][Web] ${stage}`,safe);try{if(isNativeWebView)window.ReactNativeWebView.postMessage(JSON.stringify({type:'ADMBALL_AUTH_LOG',stage,details:safe}))}catch{}}
@@ -190,7 +190,7 @@ async function switchTeam(team){
   catch(error){alert('Não foi possível trocar de time: '+error.message)}
 }
 async function startMatch(){if(roomData.hostUid!==me.uid)return;const players=Object.values(roomData.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red');if(!blue.length||!red.length){alert('É preciso ter um jogador em cada time.');return}const now=Date.now(),positions={},patch={status:'playing',startedAt:now,endsAt:now+roomData.duration*1000,'state/score':[0,0],'state/clock':roomData.duration,'state/ball':{x:400,y:250,vx:0,vy:0},'state/positions':positions,'state/goalEvent':null};for(const [team,members] of [['blue',blue],['red',red]])members.forEach((p,index)=>{positions[p.uid]={x:team==='blue'?135:665,y:250+(index-(members.length-1)/2)*52};patch[`players/${p.uid}/action`]=null});simBall={x:400,y:250,vx:0,vy:0};simScore=[0,0];simTouch=null;processedActions={};hostPlayerPrevious.clear();await update(ref(db,`admball/rooms/${roomId}`),patch)}
-function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!field){field=document.querySelector('#field');ctx=field.getContext('2d',{alpha:false})}if(!raf){last=0;localPos=null;simBall=null;simScore=null;simTouch=null;processedActions={};hostPlayerPrevious.clear();raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){localPos=null;showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Date.now())/1000)));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
+function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!field){field=document.querySelector('#field');ctx=field.getContext('2d',{alpha:false})}if(!raf){last=0;localPos=null;lastSentPosition=null;sprintUntil=sprintReadyAt=frames=fpsSince=0;simBall=null;simScore=null;simTouch=null;processedActions={};hostPlayerPrevious.clear();raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){localPos=null;showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Date.now())/1000)));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function resize(){if(!field)return;const r=field.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);if(r.width<2||r.height<2)return;const width=Math.round(r.width*d),height=Math.round(r.height*d);if(field.width!==width||field.height!==height){field.width=width;field.height=height}}
 function prepareGameScene(){
@@ -198,13 +198,15 @@ function prepareGameScene(){
   if(!scene){scene=document.createElement('div');scene.className='pitch-scene';scene.id='pitchScene';while(pitch.firstChild)scene.append(pitch.firstChild);pitch.append(scene);const goals=document.createElement('div');goals.className='goal-art';goals.setAttribute('aria-hidden','true');goals.innerHTML='<div class="match-goal match-goal-left"><span class="match-goal-net"></span><i class="match-goal-post"></i><i class="match-goal-back"></i><i class="match-goal-rail match-goal-rail-top"></i><i class="match-goal-rail match-goal-rail-bottom"></i></div><div class="match-goal match-goal-right"><span class="match-goal-net"></span><i class="match-goal-post"></i><i class="match-goal-back"></i><i class="match-goal-rail match-goal-rail-top"></i><i class="match-goal-rail match-goal-rail-bottom"></i></div>';scene.append(goals);
   }
   if(!document.querySelector('.goal-banner')){const banner=document.createElement('div');banner.className='goal-banner';banner.id='goalBanner';banner.setAttribute('aria-live','polite');document.querySelector('#game').append(banner)}
-  if (!raf) applyCamera(null, 0);
+  if (!raf) { cameraSize = null; applyCamera(null, 0); }
 }
 
+let cameraSize;
+window.addEventListener('resize', () => { cameraSize = null; });
 function applyCamera(position, dt) {
   const scene = document.querySelector('#pitchScene');
   if (!scene) return;
-  const width = scene.offsetWidth, height = scene.offsetHeight;
+  const {width, height} = cameraSize ||= {width: scene.offsetWidth, height: scene.offsetHeight};
   cameraScale = position ? (width < 850 ? 1.45 : 1.22) : 1;
   const maxX = (cameraScale - 1) * width / 2;
   const maxY = (cameraScale - 1) * height / 2;
@@ -219,9 +221,10 @@ function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,char=>({'
 function showGoalCard(event){seenGoalEventId=event.id;const banner=document.querySelector('#goalBanner');if(!banner)return;const players=roomData?.players||{},scorer=players[event.scorerUid],assist=players[event.assistUid],team=event.team||'blue';banner.className=`goal-banner show ${team}${event.ownGoal?' own-goal':''}`;const avatar=scorer&&avatarImageUrl(scorer);const face=avatar?`<img class="goal-avatar" src="${avatar}" alt="">`:scorer?.shield?shieldMarkup(scorer,'goal-avatar goal-crest'):'';const scorerName=event.ownGoal?`${scorer?.name||'Jogador'} · CONTRA`:(scorer?.name||'Gol!');banner.innerHTML=`<div class="goal-flash">${event.ownGoal?'GOL CONTRA!':'GOOOOL!'}</div><div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(scorerName)}</strong>${assist&&!event.ownGoal?`<small>ASSISTÊNCIA · ${escapeHtml(assist.name||'Jogador')}</small>`:''}</div></div>`;clearTimeout(goalBannerTimer);goalBannerTimer=setTimeout(()=>banner.classList.remove('show'),3000)}
 function resetTeamPositions(players){const result={};for(const team of ['blue','red']){const side=Object.values(players||{}).filter(p=>p&&!p.spectator&&p.team===team);side.forEach((p,index)=>{result[p.uid]={x:team==='blue'?145:655,y:250+(index-(side.length-1)/2)*48}})}return result}
 function collideSweptCircle(ballNow,ballStart,centerStart,centerNow,radius,restitution=.48,centerVelocity={x:0,y:0}){const sx=ballStart.x-centerStart.x,sy=ballStart.y-centerStart.y,ex=ballNow.x-centerNow.x,ey=ballNow.y-centerNow.y,dx=ex-sx,dy=ey-sy,lengthSq=dx*dx+dy*dy,t=lengthSq?Math.max(0,Math.min(1,-(sx*dx+sy*dy)/lengthSq)):0,cx=sx+dx*t,cy=sy+dy*t,d=Math.hypot(cx,cy);if(d>=radius)return false;let nx,ny;if(d>.001){nx=cx/d;ny=cy/d}else{const mx=dx||(ballNow.vx-centerVelocity.x),my=dy||(ballNow.vy-centerVelocity.y),motion=Math.hypot(mx,my)||1;nx=-mx/motion;ny=-my/motion}ballNow.x=centerNow.x+nx*(radius+.35);ballNow.y=centerNow.y+ny*(radius+.35);const rvx=ballNow.vx-centerVelocity.x,rvy=ballNow.vy-centerVelocity.y,vn=rvx*nx+rvy*ny;if(vn<0){ballNow.vx-=((1+restitution)*vn)*nx;ballNow.vy-=((1+restitution)*vn)*ny}return true}
-const BALL_RADIUS = 10;
+const BALL_RADIUS = 7;
+const PLAYER_RADIUS = 17;
 const KICK_REACH = 53;
-const GOAL = { left: 30, right: 770, top: 200, bottom: 300, postRadius: 4 };
+const GOAL = { left: 30, right: 770, top: 175, bottom: 325, postRadius: 4 };
 
 function resolveGoalEnd(ball, from) {
   const margin = BALL_RADIUS + GOAL.postRadius;
@@ -247,12 +250,40 @@ function resolveGoalEnd(ball, from) {
   }
   return null;
 }
+function separatePlayer(position, previous, players, positions) {
+  const diameter = PLAYER_RADIUS * 2;
+  for (const player of Object.values(players)) {
+    if (player.uid === me.uid || player.spectator) continue;
+    const other = positions?.[player.uid];
+    if (!other) continue;
+    const dx = position.x - other.x, dy = position.y - other.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= diameter) continue;
+    const angle = distance ? Math.atan2(dy, dx) : Math.atan2(previous.y - other.y, previous.x - other.x);
+    position.x = Math.max(47, Math.min(753, other.x + Math.cos(angle) * diameter));
+    position.y = Math.max(31, Math.min(469, other.y + Math.sin(angle) * diameter));
+  }
+  return position;
+}
+
+let frames = 0, fpsSince = 0;
 function tick(t){
   raf=requestAnimationFrame(tick);if(leavingRoom||!roomData||roomData.status!=='playing')return;const dt=Math.min((t-last)/1000||1/60,.04);last=t;const players=roomData.players||{},mine=players[me.uid];let pos=localPos||roomData.state?.positions?.[me.uid];
-  if(mine&&!mine.spectator&&pos){const speed=sprint?205:150,x=Math.max(28,Math.min(772,pos.x+axis.x*speed*dt)),y=Math.max(28,Math.min(472,pos.y+axis.y*speed*dt));localPos={x,y};pos=localPos;if(t-(heartbeat||0)>65){heartbeat=t;update(ref(db,`admball/rooms/${roomId}/state/positions/${me.uid}`),{x,y}).catch(()=>{})}}
+  if(mine&&!mine.spectator&&pos){const speed = t < sprintUntil ? 228 : 131;
+    const previous = pos;
+    pos = localPos = separatePlayer({
+      x: Math.max(47, Math.min(753, pos.x + axis.x * speed * dt)),
+      y: Math.max(31, Math.min(469, pos.y + axis.y * speed * dt)),
+    }, previous, players, roomData.state?.positions);
+    if (t - (heartbeat || 0) > 65 && (pos.x !== lastSentPosition?.x || pos.y !== lastSentPosition?.y)) {
+      heartbeat = t;
+      lastSentPosition = pos;
+      update(ref(db, `admball/rooms/${roomId}/state/positions/${me.uid}`), pos)
+        .catch(() => { if (lastSentPosition === pos) lastSentPosition = null; });
+    }}
   if(roomData.hostUid===me.uid){const b=simBall||roomData.state?.ball||ball;b.vx||=0;b.vy||=0;let sweepStart={x:b.x,y:b.y};b.x+=b.vx*dt;b.y+=b.vy*dt;b.vx*=Math.pow(.991,dt*60);b.vy*=Math.pow(.991,dt*60);
     const positions=roomData.state?.positions||{};
-    for(const p of Object.values(players)){if(p.spectator)continue;const q=(p.uid===me.uid&&localPos)||positions[p.uid];if(!q)continue;const previous=hostPlayerPrevious.get(p.uid)||q;let pvx=(q.x-previous.x)/dt,pvy=(q.y-previous.y)/dt;const playerSpeed=Math.hypot(pvx,pvy);if(playerSpeed>85){pvx*=85/playerSpeed;pvy*=85/playerSpeed}hostPlayerPrevious.set(p.uid,{x:q.x,y:q.y});if(!collideSweptCircle(b,sweepStart,previous,q,32,.18,{x:pvx,y:pvy}))continue;sweepStart={x:b.x,y:b.y};if(simTouch?.pendingTarget===p.uid){simTouch={uid:p.uid,assistUid:simTouch.uid,pendingTarget:null}}else{const priorTouch=simTouch?.uid&&players[simTouch.uid]?.team===p.team?simTouch.uid:null;simTouch={uid:p.uid,assistUid:priorTouch&&priorTouch!==p.uid?(simTouch?.assistUid||priorTouch):null,pendingTarget:null}}}
+    for(const p of Object.values(players)){if(p.spectator)continue;const q=(p.uid===me.uid&&localPos)||positions[p.uid];if(!q)continue;const previous=hostPlayerPrevious.get(p.uid)||q;let pvx=(q.x-previous.x)/dt,pvy=(q.y-previous.y)/dt;const playerSpeed=Math.hypot(pvx,pvy);if(playerSpeed>85){pvx*=85/playerSpeed;pvy*=85/playerSpeed}hostPlayerPrevious.set(p.uid,{x:q.x,y:q.y});if(!collideSweptCircle(b,sweepStart,previous,q,PLAYER_RADIUS+BALL_RADIUS,.18,{x:pvx,y:pvy}))continue;sweepStart={x:b.x,y:b.y};if(simTouch?.pendingTarget===p.uid){simTouch={uid:p.uid,assistUid:simTouch.uid,pendingTarget:null}}else{const priorTouch=simTouch?.uid&&players[simTouch.uid]?.team===p.team?simTouch.uid:null;simTouch={uid:p.uid,assistUid:priorTouch&&priorTouch!==p.uid?(simTouch?.assistUid||priorTouch):null,pendingTarget:null}}}
     for(const p of Object.values(players)){const action=p.action;if(!action||processedActions[p.uid]===action.id)continue;processedActions[p.uid]=action.id;const q=(p.uid===me.uid&&localPos)||positions[p.uid];if(p.spectator||!q||Math.hypot(b.x-q.x,b.y-q.y)>KICK_REACH)continue;const power=Math.min(590,Math.max(0,action.power||0));b.vx=action.x*power;b.vy=action.y*power;const prior=simTouch,helper=prior?.uid!==p.uid?prior?.uid:prior?.assistUid;simTouch=action.kind==='pass'?{uid:p.uid,assistUid:null,pendingTarget:action.targetUid||null}:{uid:p.uid,assistUid:helper&&players[helper]?.team===p.team?helper:null,pendingTarget:null}}
     const ballSpeed=Math.hypot(b.vx,b.vy);if(ballSpeed>620){b.vx*=620/ballSpeed;b.vy*=620/ballSpeed}
     const sc=simScore||[...(roomData.state?.score||[0,0])];let goalEvent=null;const scoringTeam = resolveGoalEnd(b, sweepStart);
@@ -261,6 +292,14 @@ function tick(t){
     else {if(t-(lastWrite||0)>90){lastWrite=t;const clock=Math.max(0,Math.ceil((roomData.endsAt-Date.now())/1000));writeState({ball:b,score:sc,clock});if(clock===0)update(ref(db,`admball/rooms/${roomId}`),{status:'finished',finishedAt:Date.now()}).catch(()=>{})}}
     ball=b;simBall=b;simScore=sc;
   }
+  if (!fpsSince) fpsSince = t;
+  frames++;
+  if (t - fpsSince >= 1000) {
+    document.querySelector('#matchFps').textContent = Math.round(frames * 1000 / (t - fpsSince)) + ' FPS';
+    frames = 0;
+    fpsSince = t;
+  }
+  sprintButton.style.setProperty('--charge', Math.min(1, Math.max(0, 1 - (sprintReadyAt - t) / SPRINT_RECHARGE)));
   draw(players,mine,pos);applyCamera(mine&&!mine.spectator?pos:null,dt);document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Date.now())/1000)));document.querySelector('#score').textContent=(roomData.state?.score||simScore||[0,0]).join(' — ');
 }
 function writeState(values){const patch={};if(values.ball)patch.ball=values.ball;if(values.score)patch.score=values.score;if(values.clock!=null)patch.clock=values.clock;if(values.positions)patch.positions=values.positions;if(values.goalEvent)patch.goalEvent=values.goalEvent;update(ref(db,`admball/rooms/${roomId}/state`),patch).catch(()=>{})}
@@ -271,7 +310,7 @@ function paintActors(players){
   for(const p of Object.values(players||{})){
     if(p.spectator)continue;
     active.add(p.uid);let el=actorNodes.get(p.uid);if(!el){el=document.createElement('div');actorNodes.set(p.uid,el);layer.append(el)}
-    const shieldSignature=JSON.stringify(p.shield||null);if(el._name!==p.name||el._team!==p.team||el._shieldSignature!==shieldSignature||el._avatarSvg!==p.avatarSvg)renderActorAppearance(el,p,shieldSignature);
+    const shieldSignature=el._shieldRef===p.shield?el._shieldSignature:JSON.stringify(p.shield||null);el._shieldRef=p.shield;if(el._name!==p.name||el._team!==p.team||el._shieldSignature!==shieldSignature||el._avatarSvg!==p.avatarSvg)renderActorAppearance(el,p,shieldSignature);
     el.className=`actor ${p.team==='blue'?'blue':'red'}${p.uid===me?.uid?' self':''}${el._avatarSrc?' avatar-actor':''}`;
     const q=(p.uid===me?.uid&&localPos)||roomData?.state?.positions?.[p.uid]||{x:p.x||200,y:p.y||250};el.style.left=`${q.x/800*100}%`;el.style.top=`${q.y/500*100}%`;
   }
@@ -334,7 +373,7 @@ async function leaveRoom() {
     stopRoom = null;
     roomId = roomData = localPos = simBall = null;
     axis = { x: 0, y: 0 };
-    sprint = false;
+    sprintUntil = sprintReadyAt = 0;
     document.querySelector('#game').style.display = 'none';
     root.classList.remove('in-room');
     root.style.display = 'block';
@@ -348,27 +387,23 @@ async function leaveRoom() {
 document.querySelector('#leave').onclick=leaveRoom;
 const pad=document.querySelector('#pad'),knob=document.querySelector('#knob');pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};function move(e){const r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.hypot(x,y),travel=r.width*.31,m=Math.max(0,Math.min(1,(d-3)/(travel-3)));axis=d?{x:x/d*m,y:y/d*m}:{x:0,y:0};if(d>3)aim={x:x/d,y:y/d};knob.style.transform=`translate(${axis.x*travel}px,${axis.y*travel}px)`}function release(){axis={x:0,y:0};knob.style.transform=''}pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=release;
 const sprintButton = document.querySelector('#sprint');
-let sprintPointer = null;
-sprintButton.onpointerdown = event => {
-  if (event.button !== 0 || sprintPointer !== null) return;
-  sprintButton.setPointerCapture(event.pointerId);
-  sprintPointer = event.pointerId;
-  sprint = true;
-};
-function stopSprint(event) {
-  if (event.pointerId !== sprintPointer) return;
-  sprintPointer = null;
-  sprint = false;
+const SPRINT_RECHARGE = 3200;
+let sprintUntil = 0, sprintReadyAt = 0, lastSentPosition = null;
+function triggerSprint() {
+  const now = performance.now();
+  if (!roomId || roomData?.players?.[me?.uid]?.spectator || now < sprintReadyAt) return;
+  sprintUntil = now + 525;
+  sprintReadyAt = now + SPRINT_RECHARGE;
 }
-sprintButton.onpointerup = sprintButton.onpointercancel = sprintButton.onlostpointercapture = stopSprint;
-window.addEventListener('blur', () => { sprintPointer = null; sprint = false; });
+sprintButton.onpointerdown = event => { if (event.button === 0) triggerSprint(); };
+sprintButton.onclick = event => { if (event.detail === 0) triggerSprint(); };
 
 for (const [id, power, isPass] of [['pass', 390, true], ['kick', 540, false]]) {
   const button = document.getElementById(id);
   button.onpointerdown = event => { if (event.button === 0) kick(power, isPass); };
   button.onclick = event => { if (event.detail === 0) kick(power, isPass); };
 }
-function kick(power,isPass){if(!roomData||!roomId||Date.now()-lastKickAt<160)return;const b=(roomData.hostUid===me.uid&&simBall)||roomData.state?.ball||ball,p=localPos||roomData.state?.positions?.[me.uid],mine=roomData.players?.[me.uid];if(!p||!mine||mine.spectator||Math.hypot(b.x-p.x,b.y-p.y)>KICK_REACH)return;lastKickAt=Date.now();let dir=Math.hypot(aim.x,aim.y)>.1?aim:{x:mine.team==='red'?-1:1,y:0},targetUid=null;if(isPass){const mate=Object.values(roomData.players||{}).filter(q=>q.uid!==me.uid&&!q.spectator&&q.team===mine.team).map(q=>({player:q,pos:roomData.state?.positions?.[q.uid]})).filter(item=>item.pos).sort((a,b)=>Math.hypot(a.pos.x-p.x,a.pos.y-p.y)-Math.hypot(b.pos.x-p.x,b.pos.y-p.y))[0];if(mate){targetUid=mate.player.uid;const d=Math.hypot(mate.pos.x-b.x,mate.pos.y-b.y)||1;dir={x:(mate.pos.x-b.x)/d,y:(mate.pos.y-b.y)/d}}}const action={id:Date.now()+':'+Math.random().toString(36).slice(2),x:dir.x,y:dir.y,power,kind:isPass?'pass':'shot',targetUid};update(ref(db,`admball/rooms/${roomId}/players/${me.uid}/action`),action).catch(()=>{})}
+function kick(power,isPass){if(!roomData||!roomId||Date.now()-lastKickAt<160)return;const b=(roomData.hostUid===me.uid&&simBall)||roomData.state?.ball||ball,p=localPos||roomData.state?.positions?.[me.uid],mine=roomData.players?.[me.uid];if(!p||!mine||mine.spectator||Math.hypot(b.x-p.x,b.y-p.y)>KICK_REACH)return;lastKickAt=Date.now();const contactDistance=Math.hypot(b.x-p.x,b.y-p.y);let dir=contactDistance>2?{x:(b.x-p.x)/contactDistance,y:(b.y-p.y)/contactDistance}:Math.hypot(aim.x,aim.y)>.1?aim:{x:mine.team==='red'?-1:1,y:0},targetUid=null;if(isPass){const mate=Object.values(roomData.players||{}).filter(q=>q.uid!==me.uid&&!q.spectator&&q.team===mine.team).map(q=>({player:q,pos:roomData.state?.positions?.[q.uid]})).filter(item=>item.pos).sort((a,b)=>Math.hypot(a.pos.x-p.x,a.pos.y-p.y)-Math.hypot(b.pos.x-p.x,b.pos.y-p.y))[0];if(mate){targetUid=mate.player.uid;const d=Math.hypot(mate.pos.x-b.x,mate.pos.y-b.y)||1;dir={x:(mate.pos.x-b.x)/d,y:(mate.pos.y-b.y)/d}}}const action={id:Date.now()+':'+Math.random().toString(36).slice(2),x:dir.x,y:dir.y,power,kind:isPass?'pass':'shot',targetUid};update(ref(db,`admball/rooms/${roomId}/players/${me.uid}/action`),action).catch(()=>{})}
 
 // Reuse Firebase's persisted session in browsers and native WebViews; the app bridge refreshes it when available.
 render();
