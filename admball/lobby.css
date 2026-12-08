@@ -532,3 +532,109 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .room-team-join:disabled { border-color: #6f8395; background: #263e54; color: #aebdca; cursor: not-allowed; }
 .room-side-red .room-member-open .room-open-seat { border-color: #ffc3ad80; }
 @media (max-width: 620px) { .room-team-join { min-height: 40px; font-size: 9px; } }
+/* Room list finish: keep every matchup focused and remove empty action rails. */
+.open-match { transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease; }
+.open-match:hover { transform: translateY(-2px); border-color: #9bc8ee72; box-shadow: 0 13px 30px #020b1c7a, inset 0 1px #eaf5ff18; }
+.open-match.has-room-actions { grid-template-columns: minmax(0, 1fr) 178px; }
+.open-match.room-no-actions { grid-template-columns: minmax(0, 1fr); }
+.room-match-heading { min-width: 0; display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 9px 14px; }
+.room-spectators { margin-left: auto; color: #c5d5e4; font-size: 9px; font-weight: 750; white-space: nowrap; }
+.room-host-row { min-height: 54px; }
+.room-host-row strong { letter-spacing: -.02em; }
+.room-versus-roster { align-items: stretch; }
+.room-side { min-height: 96px; border-color: #71c5fb62; background: linear-gradient(145deg, #126ab25c, #082945e8 76%); box-shadow: inset 0 1px #dff3ff13; }
+.room-side-red { border-color: #ff9e9a62; background: linear-gradient(145deg, #a6354c70, #351d37eb 76%); }
+.room-side-label { padding-bottom: 6px; border-bottom: 1px solid #d9efff24; }
+.room-side-red .room-side-label { border-bottom-color: #ffe3dc25; }
+.room-roster { min-height: 32px; align-content: center; }
+.room-member b { color: #f8fbff; font-size: 13px; letter-spacing: -.015em; }
+.room-member-open b { color: #bed0de; font-size: 10px; letter-spacing: 0; }
+.room-team-join { min-height: 44px; margin-top: 8px; border-radius: 10px; font-size: 11px; box-shadow: 0 3px 0 #0b2a43, 0 6px 12px #020b1c45; transition: filter .18s ease, transform .18s ease; }
+.room-team-join:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+.room-team-join.room-join-red { box-shadow: 0 3px 0 #451d32, 0 6px 12px #020b1c45; }
+.room-team-join:focus-visible,.open-match-actions button:focus-visible { outline: 3px solid #e6ffbd; outline-offset: 2px; }
+.room-versus { font-size: 16px; }
+.open-match-actions { grid-column: 2; grid-row: 1 / span 3; align-content: center; }
+.open-match-actions button { min-height: 46px; }
+.open-match-actions button[data-watch],.open-match-actions button[data-delete] { grid-column: 1 / -1; }
+@media (max-width: 620px) {
+  .open-match.has-room-actions { grid-template-columns: minmax(0, 1fr) 132px; }
+  .room-versus-roster { gap: 6px; }
+  .room-side { min-height: 78px; padding: 8px; }
+  .room-side-label { font-size: 9px; }
+  .room-member b { max-width: 94px; font-size: 10px; }
+  .room-team-join { min-height: 41px; padding-inline: 6px; font-size: 9px; }
+}
+@media (max-width: 420px) {
+  .open-match.has-room-actions,.open-match.room-no-actions { grid-template-columns: minmax(0, 1fr); }
+  .room-match-heading { gap: 8px; }
+  .room-spectators { width: 100%; margin-left: 0; }
+  .open-match-actions { grid-column: 1; grid-row: auto; }
+  .room-versus-roster { grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); }
+  .room-side { min-height: 73px; padding: 7px; }
+  .room-member b { max-width: 75px; }
+}
+@media (prefers-reduced-motion: reduce) { .open-match,.room-team-join { transition-duration: .01ms; } }
+
+/* Match presentation: keep the playing surface clear and give controls their own rails. */
+.game .game-topbar { display: grid; grid-template-columns: minmax(76px, 1fr) auto minmax(76px, 1fr); gap: 12px; padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right)); }
+.game .gameback { justify-self: start; }
+.game .scoreboard { display: flex; align-items: center; justify-self: center; gap: clamp(8px, 1.5vw, 18px); min-width: 0; padding: 5px clamp(11px, 2vw, 24px); border: 1px solid #d5efff56; border-radius: 14px; background: linear-gradient(180deg, #193f61, #102a47); box-shadow: inset 0 1px #ffffff26, 0 5px 14px #02091482; }
+.game .score-team { font: 900 clamp(8px, 1.35vh, 11px)/1 Inter, Manrope, system-ui, sans-serif; letter-spacing: .11em; }
+.game .score-team.blue { color: #82d9ff; }
+.game .score-team.red { color: #ffaaa3; }
+.game .score-numbers { color: #fff4c0; font: 950 clamp(20px, 3.5vh, 30px)/1 Inter, Manrope, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .015em; white-space: nowrap; text-shadow: 0 2px 5px #020914b0; }
+.game .match-clock { display: flex; flex-direction: column; align-items: center; justify-self: end; min-width: 76px; padding: 4px 12px 5px; border: 1px solid #bed7ed49; border-radius: 11px; background: #07182ddf; box-shadow: inset 0 1px #ffffff18; color: #fff; font: 950 clamp(18px, 3vh, 25px)/1.1 Inter, Manrope, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.game .match-clock::before { content: "TEMPO"; margin-bottom: 2px; color: #a8c6dd; font: 800 8px/1 Inter, Manrope, system-ui, sans-serif; letter-spacing: .16em; }
+.pitch { background-color: #102943; background-image: radial-gradient(ellipse at 50% 0%, #f1ce7730 0, transparent 43%), radial-gradient(ellipse at 50% 100%, #6e9ab52c 0, transparent 42%), radial-gradient(circle, #c1d9ea54 1px, transparent 1.7px), radial-gradient(circle, #e5c97945 1px, transparent 1.7px), linear-gradient(90deg, #10233c, #1c3c5d 50%, #10233c); background-size: 100% 100%, 100% 100%, 13px 13px, 17px 19px, 100% 100%; }
+.pitch-scene { inset: 14px clamp(108px, 15vw, 190px) 14px clamp(108px, 15vw, 190px); border: 5px solid #102d48; border-radius: 16px; box-shadow: 0 0 0 1px #d5edfa65, 0 13px 32px #020914bd, inset 0 0 22px #041b1b54; }
+.pitch-scene > svg:first-child { border-radius: 10px; }
+.goal-art { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; filter: drop-shadow(0 3px 3px #071c20a8); }
+.match-goal { position: absolute; top: 38%; width: 4%; height: 24%; color: #f6fff9; filter: drop-shadow(0 2px 3px #07181a9c); }
+.match-goal-left { left: .15%; }
+.match-goal-right { right: .15%; transform: scaleX(-1); }
+.match-goal-net { position: absolute; inset: 8% 8% 8% 0; border: 1px solid #eaf9ef88; background: linear-gradient(90deg, #07251f88, #d4e8d820), repeating-linear-gradient(90deg, #f2fff040 0 1px, transparent 1px 5px), repeating-linear-gradient(0deg, #f2fff040 0 1px, transparent 1px 5px); clip-path: polygon(0 0, 100% 9%, 100% 91%, 0 100%); box-shadow: inset 0 0 9px #061c20a8; }
+.match-goal-post,.match-goal-back { position: absolute; top: 8%; bottom: 8%; width: 9%; border: 1px solid #fff; border-radius: 999px; background: linear-gradient(90deg, #8ea5a5, #fff 34%, #dce9e5 68%, #809594); box-shadow: 0 0 0 1px #263c3c90, inset 1px 0 2px #fff; }
+.match-goal-post { right: 3%; }
+.match-goal-back { left: 0; opacity: .76; }
+.match-goal-rail { position: absolute; left: 0; right: 3%; height: 8%; border: 1px solid #fff; border-radius: 999px; background: linear-gradient(180deg, #fff, #d9e7e2 55%, #879a98); box-shadow: 0 1px 2px #07181a9c; }
+.match-goal-rail-top { top: 5%; transform: rotate(8deg); transform-origin: right center; }
+.match-goal-rail-bottom { bottom: 5%; transform: rotate(-8deg); transform-origin: right center; }
+.match-ball { width: clamp(36px, 6.8vh, 54px); height: auto; aspect-ratio: 1; overflow: visible; filter: drop-shadow(0 4px 4px #03140dc9); }
+.match-ball svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mobile-controls { inset: 50px 0 0; }
+.mobile-controls::before { position: absolute; z-index: -1; inset: 0; content: ""; pointer-events: none; background: linear-gradient(90deg, #07182c38 0, transparent 14%, transparent 86%, #07182c38 100%); }
+.pad { top: 50%; bottom: auto; left: max(8px, env(safe-area-inset-left)); width: clamp(82px, 14vh, 142px); transform: translateY(-50%); }
+.actions { top: 50%; bottom: auto; right: max(8px, env(safe-area-inset-right)); display: grid; grid-template-columns: 1fr; align-content: center; justify-items: center; gap: clamp(4px, 1.1vh, 10px); width: clamp(76px, 12vw, 148px); height: auto; transform: translateY(-50%); }
+.actions button,.actions #sprint,.actions #pass,.actions #kick { position: relative; inset: auto; width: clamp(64px, 12.5vh, 100px); height: clamp(64px, 12.5vh, 100px); min-width: 0; transform: none; }
+.actions #kick { width: clamp(72px, 14vh, 112px); height: clamp(72px, 14vh, 112px); }
+.actions button:active { transform: scale(.96); }
+.actor small { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+.zoom-controls { top: 62px; right: max(12px, env(safe-area-inset-right)); }
+.game.zoomed .pitch-scene { transition: transform .22s ease; }
+@media (max-width: 700px) {
+  .pitch-scene { inset-inline: clamp(88px, 15vw, 120px); }
+  .game .game-topbar { grid-template-columns: minmax(46px, 1fr) auto minmax(58px, 1fr); gap: 5px; padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .game .scoreboard { gap: 6px; padding: 5px 8px; }
+  .game .score-team { font-size: 7px; letter-spacing: .07em; }
+  .game .match-clock { min-width: 60px; padding-inline: 7px; }
+  .gameback { min-height: 36px; padding-inline: 8px; font-size: 12px; }
+  .pad { width: clamp(76px, 13vh, 112px); }
+  .actions { width: clamp(70px, 12vw, 86px); }
+  .actions button,.actions #sprint,.actions #pass,.actions #kick { width: clamp(58px, 12vh, 76px); height: clamp(58px, 12vh, 76px); font-size: clamp(10px, 2vh, 13px); }
+  .actions #kick { width: clamp(64px, 13vh, 84px); height: clamp(64px, 13vh, 84px); }
+}
+@media (max-height: 480px) {
+  .pitch-scene { inset: 9px clamp(92px, 15vw, 152px); border-width: 4px; border-radius: 12px; }
+  .game .game-topbar { height: 46px; }
+  .pitch { top: 46px; }
+  .mobile-controls { inset-block-start: 46px; }
+  .pad { width: clamp(72px, 17vh, 104px); }
+  .actions { gap: 4px; }
+  .actions button,.actions #sprint,.actions #pass,.actions #kick { width: clamp(54px, 15vh, 70px); height: clamp(54px, 15vh, 70px); font-size: 10px; }
+  .actions #kick { width: clamp(58px, 16vh, 76px); height: clamp(58px, 16vh, 76px); }
+  .actor small { bottom: -18px; font-size: 9px; }
+  .zoom-controls { top: 55px; }
+}
+@media (orientation: portrait) { .pitch-scene { inset-inline: 10px; } }
+@media (prefers-reduced-motion: reduce) { .game.zoomed .pitch-scene { transition-duration: .01ms; } }
