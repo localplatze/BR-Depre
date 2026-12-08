@@ -685,3 +685,14 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .game .match-goal-rail { right: 0; height: 5%; transform: none; }
 .game .match-goal-rail-top { top: 0; }
 .game .match-goal-rail-bottom { bottom: 0; }
+
+.game {
+  --touch-size: clamp(55px, min(17dvh, 15vw), 116px);
+}
+.game .pitch-scene {
+  inset: 5px max(5px, env(safe-area-inset-right))
+    max(5px, env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
+}
+.game .match-ball { width: clamp(19px, 4.9dvh, 34px); }
+.game .actions button:is(#kick, #pass, #sprint) { opacity: .78; }
+.game .actions button:is(#kick, #pass, #sprint):is(:active, :focus-visible) { opacity: 1; }
