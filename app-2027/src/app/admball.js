@@ -11,6 +11,18 @@ import { avatarXml } from '../components/avatar-engine/Avatar';
 
 const GAME_URL = 'https://brdadepre.vercel.app/admball';
 const PROFILE_FIELDS = ['name', 'customTeamName', 'team', 'teamId', 'teamImage', 'favoriteTeam', 'shieldUrl', 'shieldConfig', 'customShield', 'useCustomShield', 'avatarConfig'];
+const AUTH_LOG_FIELDS = new Set(['attempt', 'native', 'hasToken', 'playerPresent', 'status', 'apiError', 'hasCustomToken', 'authenticated', 'errorCode', 'errorType', 'roomCount', 'hasRoomId', 'uidMatches', 'webviewReady']);
+
+function logAdmballAuth(stage, details = {}) {
+  const safeDetails = Object.fromEntries(Object.entries(details).filter(([key, value]) => AUTH_LOG_FIELDS.has(key) && (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string')).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 80) : value]));
+  console.info(`[ADMBallAuth][Expo] ${stage}`, safeDetails);
+}
+
+function receiveWebAuthLog(message) {
+  if (message.type !== 'ADMBALL_AUTH_LOG' || typeof message.stage !== 'string') return false;
+  logAdmballAuth(`web_${message.stage}`, message.details || {});
+  return true;
+}
 
 export default function AdmballScreen() {
   const router = useRouter();
@@ -22,6 +34,7 @@ export default function AdmballScreen() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => onAuthStateChanged(auth, (user) => {
+    logAdmballAuth('native_auth_state', { authenticated: Boolean(user) });
     if (!user) {
       router.replace('/entrar');
       return;
@@ -53,13 +66,15 @@ export default function AdmballScreen() {
   }, [router]);
 
   const sendIdentity = () => {
-    if (!uid) return Promise.resolve();
-    if (identitySendInFlight.current) return identitySendInFlight.current;
+    if (!uid) { logAdmballAuth('identity_send_skipped', { errorCode: 'missing_uid' }); return Promise.resolve(); }
+    if (identitySendInFlight.current) { logAdmballAuth('identity_send_coalesced'); return identitySendInFlight.current; }
     identitySendInFlight.current = (async () => {
       try {
         const user = auth.currentUser;
+        logAdmballAuth('identity_send_started', { authenticated: Boolean(user), uidMatches: user?.uid === uid, webviewReady: Boolean(webView.current) });
         const idToken = await user?.getIdToken();
         if (!idToken) throw new Error('missing_id_token');
+        logAdmballAuth('id_token_ready', { hasToken: true });
         const values = await Promise.all(PROFILE_FIELDS.map(async (field) => {
           try { return (await get(ref(database, `users/${uid}/${field}`))).val(); }
           catch { return profile[field]; }
@@ -73,7 +88,8 @@ export default function AdmballScreen() {
           : { url: currentProfile.shieldUrl || favoriteTeam.logo || club.image || club.logo || currentProfile.teamImage || null };
         const normalizedAvatar = currentProfile.avatarConfig ? normalizeAvatarConfig(currentProfile.avatarConfig) : null;
         const avatarSvg = normalizedAvatar ? avatarXml(normalizedAvatar) : null;
-        webView.current?.postMessage(JSON.stringify({
+        if (!webView.current) { logAdmballAuth('identity_send_failed', { errorCode: 'webview_not_ready' }); return; }
+        webView.current.postMessage(JSON.stringify({
           type: 'ADMBALL_APP_IDENTITY',
           idToken,
           player: {
@@ -84,7 +100,9 @@ export default function AdmballScreen() {
             avatarSvg,
           },
         }));
+        logAdmballAuth('identity_posted_to_webview', { webviewReady: true });
       } catch (error) {
+        logAdmballAuth('identity_send_failed', { errorCode: error?.code || error?.name || 'unknown' });
         webView.current?.postMessage(JSON.stringify({ type: 'ADMBALL_APP_IDENTITY_ERROR', code: error?.code || 'identity_unavailable' }));
       }
     })().finally(() => { identitySendInFlight.current = null; });
@@ -94,8 +112,9 @@ export default function AdmballScreen() {
   const onMessage = (event) => {
     try {
       const message = JSON.parse(event.nativeEvent.data || '{}');
-      if (message.type === 'ADMBALL_REQUEST_IDENTITY') sendIdentity();
-      if (message.type === 'ADMBALL_EXIT') router.back();
+      if (receiveWebAuthLog(message)) return;
+      if (message.type === 'ADMBALL_REQUEST_IDENTITY') { logAdmballAuth('identity_request_received'); sendIdentity(); }
+      if (message.type === 'ADMBALL_EXIT') { logAdmballAuth('webview_exit_requested'); router.back(); }
     } catch { /* Mensagem desconhecida da página. */ }
   };
 
@@ -110,10 +129,10 @@ export default function AdmballScreen() {
       javaScriptEnabled
       domStorageEnabled
       allowsInlineMediaPlayback
-      onLoadStart={() => { setLoading(true); setFailed(false); }}
-      onLoadEnd={() => { setLoading(false); sendIdentity(); }}
-      onError={() => { setLoading(false); setFailed(true); }}
-      onHttpError={() => { setLoading(false); setFailed(true); }}
+      onLoadStart={() => { logAdmballAuth('webview_load_start'); setLoading(true); setFailed(false); }}
+      onLoadEnd={() => { logAdmballAuth('webview_load_end'); setLoading(false); sendIdentity(); }}
+      onError={(event) => { logAdmballAuth('webview_load_error', { errorCode: event.nativeEvent?.code || 'unknown' }); setLoading(false); setFailed(true); }}
+      onHttpError={(event) => { logAdmballAuth('webview_http_error', { status: event.nativeEvent?.statusCode || 0 }); setLoading(false); setFailed(true); }}
       onMessage={onMessage}
       onShouldStartLoadWithRequest={(request) => request.url === GAME_URL || request.url.startsWith(`${GAME_URL}/`)}
     />}
