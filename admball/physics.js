@@ -173,6 +173,9 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
       const limitX = halfX + P.margin - P.playerRadius, limitY = halfY + P.margin - P.playerRadius;
       wall(body, 'x', 'vx', -limitX, limitX, P.playerBounce);
       wall(body, 'y', 'vy', -limitY, limitY, P.playerBounce);
+      if (Math.abs(body.y) < opening + P.playerRadius) {
+        wall(body, 'x', 'vx', -halfX + P.playerRadius, halfX - P.playerRadius, P.playerBounce);
+      }
     }
     for (const post of posts) collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
     if (state.goalSide) {

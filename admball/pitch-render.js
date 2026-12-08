@@ -24,8 +24,6 @@ function drawGoal(line, mouth, side) {
         stroke-linecap="round" stroke-linejoin="round"/>
       <path d="${frame}" fill="none" stroke="url(#goal-metal)" stroke-width="3.5"
         stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="${line}" cy="${-mouth}" r="${P.postRadius}" fill="url(#goal-post)" stroke="#58767e"/>
-      <circle cx="${line}" cy="${mouth}" r="${P.postRadius}" fill="url(#goal-post)" stroke="#58767e"/>
     </g>`;
 }
 
@@ -52,9 +50,6 @@ export function drawPitch(svg, mode) {
       <linearGradient id="goal-metal" x2="0" y2="1">
         <stop stop-color="#fff"/><stop offset=".55" stop-color="#d7eaed"/><stop offset="1" stop-color="#7d9ca4"/>
       </linearGradient>
-      <radialGradient id="goal-post" cx=".32" cy=".24" r=".8">
-        <stop stop-color="#fff"/><stop offset=".55" stop-color="#e5f3f6"/><stop offset="1" stop-color="#6e9099"/>
-      </radialGradient>
     </defs>
     <rect x="${-bounds.width / 2}" y="${-bounds.height / 2}" width="${bounds.width}" height="${bounds.height}" fill="#174a38"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-turf)"/>

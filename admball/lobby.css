@@ -872,6 +872,74 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .match-result-score span + span { background: #50283b; color: #ffbec4; }
 .match-result-score b { font-size: clamp(29px, 7dvh, 49px); line-height: 1.15; }
 
+.coin-picker {
+  text-align: center;
+  background: linear-gradient(#08192bdc, #08192bf5),
+    url("./lobby-stadium.png") center / cover;
+}
+.coin-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.coin-options button {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid #bba66d91;
+  border-radius: 12px;
+  background: #263a4b;
+  color: #fff2cf;
+  font-weight: 800;
+}
+.coin-options .coin-back { grid-column: 1 / -1; background: #102a42; }
+.coin-medal {
+  display: grid;
+  place-items: center;
+  width: clamp(46px, 15dvh, 84px);
+  aspect-ratio: 1;
+  border: 3px double #fff4ab;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, #fff2a4, #eebd4b 58%, #a9671c);
+  box-shadow: inset 0 0 0 3px #c78b29, 0 4px 9px #050c15aa;
+}
+.coin-medal svg { width: 72%; fill: #74440f; }
+.coin-reveal {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0613218c;
+}
+.coin-reveal-panel {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: min(230px, 82vw);
+  padding: 14px 24px;
+  border: 1px solid #ddbe7275;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 0%, #304e65, #0c233b);
+  box-shadow: 0 12px 35px #0209149c;
+}
+.coin-reveal .coin-medal { animation: coin-drop 1.25s var(--coin-delay, 0ms) both; }
+.coin-reveal strong { font-size: clamp(22px, 6dvh, 42px); color: #ffe5a0; }
+.coin-reveal strong,.coin-reveal-panel > span:not(.coin-medal) {
+  animation: coin-result 1.25s var(--coin-delay, 0ms) both;
+}
+@keyframes coin-drop {
+  0% { transform: translateY(-30dvh) rotateY(0turn) rotateZ(-20deg); opacity: 0; }
+  12% { opacity: 1; }
+  68% { transform: translateY(5px) rotateY(2.8turn) rotateZ(8deg); }
+  83% { transform: translateY(-13px) rotateY(3turn) rotateZ(-7deg); }
+  100% { transform: translateY(0) rotateY(3turn) rotateZ(0); }
+}
+@keyframes coin-result {
+  0%, 84% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin-reveal .coin-medal,.coin-reveal strong,.coin-reveal-panel > span { animation: none; }
+}
+
 .shell:has(.browser-heading) {
   min-height: 100dvh;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))

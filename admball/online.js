@@ -160,6 +160,7 @@ const actionTimes = new Map();
 
 function closeMatchTransport() {
   releaseDirection();
+  document.querySelector('#coinReveal')?.remove();
   clearInterval(reconnectTimer);
   matchTransport?.close();
   matchTransport = null;
@@ -332,13 +333,29 @@ async function switchTeam(team){
   try{const latest=(await get(ref(db,`admball/rooms/${roomId}`))).val(),players=latest?.players||{},mine=players[me.uid],count=Object.values(players).filter(p=>p&&!p.spectator&&p.team===team&&p.uid!==me.uid).length;if(latest?.status!=='waiting'){alert('A sala já começou; os times estão fechados.');return}if(count>=(latest.teamSize||1)){alert(`O time ${team==='blue'?'Azul':'Vermelho'} acabou de ficar completo.`);return}await runTransaction(ref(db,`admball/rooms/${roomId}/players/${me.uid}`),current=>({...current,...mine,uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team,spectator:false,joinedAt:current?.joinedAt||mine?.joinedAt||Date.now(),x:team==='blue'?145:655,y:250}));}
   catch(error){alert('Não foi possível trocar de time: '+error.message)}
 }
+const COIN_TOSS_MS = 2800;
+const coinArt = {
+  Cara: '<path d="M16 25c0-4 3-6 5-7-2-2-3-4-3-7 0-5 3-8 8-8 4 0 7 3 7 7l3 4-3 1c0 4-2 6-5 7 5 2 8 5 8 9H13z"/>',
+  Coroa: '<path d="M10 10l9 7 5-10 5 10 9-7-4 17H14zm5 20h18v3H15z"/>',
+};
+
+function coinImage(face) {
+  return `<span class="coin-medal" aria-hidden="true"><svg viewBox="0 0 48 38">${coinArt[face]}</svg></span>`;
+}
+
 function showCoinPicker() {
   if (document.querySelector('#matchCoin')) return;
   const dialog = document.createElement('dialog');
   dialog.id = 'matchCoin';
-  dialog.className = 'match-card dialog';
+  dialog.className = 'match-card dialog coin-picker';
   dialog.setAttribute('aria-labelledby', 'matchCoinTitle');
-  dialog.innerHTML = '<h2 id="matchCoinTitle">Cara ou coroa?</h2><p>Escolha um lado para o seu time. Quem ganhar o sorteio sai com a bola.</p><form method="dialog" class="match-card-actions"><button class="secondary" value="cancel">Voltar</button><button class="primary" value="Cara">Cara</button><button class="primary" value="Coroa">Coroa</button></form>';
+  dialog.innerHTML = `<h2 id="matchCoinTitle">Cara ou coroa?</h2>
+    <p>Escolha a face da moeda para o seu time disputar a saída.</p>
+    <form method="dialog" class="coin-options">
+      <button value="Cara">${coinImage('Cara')}Cara</button>
+      <button value="Coroa">${coinImage('Coroa')}Coroa</button>
+      <button class="secondary coin-back" value="cancel">Voltar</button>
+    </form>`;
   dialog.addEventListener('close', () => {
     const pick = dialog.returnValue;
     dialog.remove();
@@ -361,7 +378,7 @@ async function startMatch(pick) {
   const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
   const hostTeam = roomData.players[me.uid].team;
   const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);
-  const now = Date.now();
+  const now = Date.now() + COIN_TOSS_MS;
   finalizingMatch = false;
   await update(ref(db, `admball/rooms/${roomId}`), {
     status: 'playing', startedAt: now, endsAt: now + roomData.duration * 1000,
@@ -372,7 +389,7 @@ async function startMatch(pick) {
     },
   });
 }
-function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Date.now())/1000)));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
+function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Math.max(Date.now(),roomData.startedAt))/1000)));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
@@ -448,6 +465,12 @@ function tick(t) {
   const mine = players[me.uid];
   const playing = mine && !mine.spectator;
   const mode = fieldMode(roomData.teamSize);
+  const tossing = paintCoinToss(state);
+  if (tossing) {
+    paintActors(players);
+    applyCamera(null, dt);
+    return;
+  }
   if (playing) {
     const input = { x: axis.x, y: axis.y, sprint: sprintHeld };
     if (hostUid === me.uid) matchInputs.set(me.uid, { ...input, time: t });
@@ -534,6 +557,29 @@ async function finishMatch(score) {
   }
 }
 let lastWrite=0;
+
+function paintCoinToss(state) {
+  const game = document.querySelector('#game');
+  let card = game.querySelector('#coinReveal');
+  const remaining = roomData.startedAt - Date.now();
+  if (!state.coinFace || remaining <= 0) {
+    card?.remove();
+    return false;
+  }
+  if (!card || card.dataset.start !== String(roomData.startedAt)) {
+    card?.remove();
+    card = document.createElement('div');
+    card.id = 'coinReveal';
+    card.dataset.start = roomData.startedAt;
+    card.className = 'coin-reveal';
+    card.setAttribute('role', 'status');
+    card.innerHTML = `<section class="coin-reveal-panel">${coinImage(state.coinFace)}<strong>${state.coinFace}</strong>
+      <span>Saída do ${teamLabel(state.kickoffTeam)}</span></section>`;
+    card.style.setProperty('--coin-delay', (remaining - COIN_TOSS_MS) + 'ms');
+    game.append(card);
+  }
+  return true;
+}
 
 function otherTeam(team) { return team === 'blue' ? 'red' : 'blue'; }
 function teamLabel(team) { return team === 'blue' ? 'Azul' : 'Vermelho'; }
@@ -754,7 +800,7 @@ window.addEventListener('blur', () => { sprintHeld = false; releaseDirection(); 
 for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot']]) {
   const button = document.getElementById(id);
   const act = () => {
-    if (roomData?.status !== 'playing' || !roomData.state.positions?.[me.uid]) return;
+    if (roomData?.status !== 'playing' || Date.now() < roomData.startedAt || !roomData.state.positions?.[me.uid]) return;
     if (roomData.hostUid === me.uid) queueAction(me.uid, kind);
     else matchTransport?.send(roomData.hostUid, { type: 'action', kind }, true);
   };
