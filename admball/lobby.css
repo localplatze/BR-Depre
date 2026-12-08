@@ -792,11 +792,20 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .game .pad.is-active { visibility: visible; opacity: .86; }
 .game .actions { z-index: 1; }
 .game .pitch {
-  background: linear-gradient(0deg, #07182cb3, #0c203c25 54%, #09172d94),
-    url("./lobby-stadium.png") center 52% / cover no-repeat, #0d2540;
+  background: radial-gradient(ellipse, #264253, #0a1725 80%);
 }
 .game .pitch-scene.physical-pitch {
-  box-shadow: 0 0 0 1px #d4edf76b, 0 8px 20px #03111ed9;
+  overflow: visible;
+  box-shadow: none;
+}
+.game .pitch-scene.physical-pitch::before {
+  position: absolute;
+  z-index: -1;
+  /* Match the opening in the artwork to the edges of the playable scene. */
+  inset: -29.2% -16.5%;
+  background: url("./stadium-stands-topdown.png") center / 100% 100% no-repeat;
+  content: "";
+  pointer-events: none;
 }
 
 .shell:has(.browser-heading) {

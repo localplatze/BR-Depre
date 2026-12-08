@@ -373,7 +373,11 @@ function applyCamera(position, dt) {
   const bounds = pitchBounds(fieldMode(roomData.teamSize));
   if (!cameraSize) {
     const viewport = scene.parentElement;
-    const fit = Math.min(viewport.clientWidth / bounds.width, viewport.clientHeight / bounds.height);
+    const spectator = document.querySelector('#game').classList.contains('spectating');
+    const frameX = spectator ? 1.33 : 1.10;
+    const frameY = spectator ? 1.584 : 1.15;
+    const fit = Math.min(viewport.clientWidth / (bounds.width * frameX),
+      viewport.clientHeight / (bounds.height * frameY));
     scene.style.width = bounds.width * fit + 'px';
     scene.style.height = bounds.height * fit + 'px';
     cameraSize = { width: scene.offsetWidth, height: scene.offsetHeight };
