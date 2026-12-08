@@ -638,3 +638,50 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 }
 @media (orientation: portrait) { .pitch-scene { inset-inline: 10px; } }
 @media (prefers-reduced-motion: reduce) { .game.zoomed .pitch-scene { transition-duration: .01ms; } }
+
+.game {
+  --touch-size: clamp(46px, min(13dvh, 13vw), 94px);
+  --touch-gap: clamp(5px, 1.2dvh, 10px);
+}
+.game .pitch-scene { inset-inline: clamp(8px, 2vw, 32px); }
+.game .actor.avatar-actor { border-radius: 50%; }
+.game .match-ball { width: clamp(15px, 4dvh, 28px); }
+.game .mobile-controls::before { display: none; }
+.game .pad {
+  top: auto;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  width: clamp(76px, min(23dvh, 24vw), 148px);
+  transform: none;
+}
+.game .actions {
+  top: auto;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+  width: max-content;
+  grid-template-columns: repeat(4, calc(var(--touch-size) / 2));
+  gap: var(--touch-gap) 0;
+  transform: none;
+}
+.game .actions button:is(#kick, #pass, #sprint) {
+  width: var(--touch-size);
+  height: var(--touch-size);
+  border-radius: 50%;
+}
+.game .actions #pass { grid-area: 1 / 2 / 2 / 4; }
+.game .actions #kick { grid-area: 2 / 1 / 3 / 3; margin-right: var(--touch-gap); }
+.game .actions #sprint { grid-area: 2 / 3 / 3 / 5; margin-left: var(--touch-gap); }
+.game .match-goal { width: 3.75%; height: 20%; top: 40%; }
+.game .match-goal-left { left: 0; }
+.game .match-goal-right { right: 0; }
+.game .match-goal-post,.game .match-goal-back { top: 0; bottom: 0; }
+.game .match-goal-post { right: -4.5%; }
+.game .match-goal-net {
+  inset: 0;
+  clip-path: none;
+  background: repeating-linear-gradient(45deg, #f2fff06b 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, #f2fff06b 0 1px, transparent 1px 5px), #092f2680;
+}
+.game .match-goal-rail { right: 0; height: 5%; transform: none; }
+.game .match-goal-rail-top { top: 0; }
+.game .match-goal-rail-bottom { bottom: 0; }
