@@ -159,6 +159,7 @@ const matchInputs = new Map();
 const actionTimes = new Map();
 
 function closeMatchTransport() {
+  releaseDirection();
   clearInterval(reconnectTimer);
   matchTransport?.close();
   matchTransport = null;
@@ -584,7 +585,60 @@ async function leaveRoom() {
   }
 }
 document.querySelector('#leave').onclick=leaveRoom;
-const pad=document.querySelector('#pad'),knob=document.querySelector('#knob');pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};function move(e){const r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.hypot(x,y),travel=r.width*.31,m=Math.max(0,Math.min(1,(d-3)/(travel-3)));axis=d?{x:x/d*m,y:y/d*m}:{x:0,y:0};knob.style.transform=`translate(${axis.x*travel}px,${axis.y*travel}px)`}function release(){axis={x:0,y:0};knob.style.transform=''}pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=release;
+const gameSurface = document.querySelector('#game');
+const pad = document.querySelector('#pad');
+const knob = document.querySelector('#knob');
+let directionTouch = null;
+
+gameSurface.addEventListener('pointerdown', event => {
+  const player = roomData?.players?.[me?.uid];
+  if (event.button !== 0 || directionTouch || roomData?.status !== 'playing'
+      || !player || player.spectator || event.target.closest('header, button, .actions, [role="dialog"]')) return;
+
+  const bounds = pad.parentElement.getBoundingClientRect();
+  const radius = pad.offsetWidth / 2;
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
+  pad.style.left = Math.max(radius, Math.min(bounds.width - radius, x)) + 'px';
+  pad.style.top = Math.max(radius, Math.min(bounds.height - radius, y)) + 'px';
+  directionTouch = {
+    pointerId: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    travel: Math.max(12, radius * .64),
+  };
+  pad.classList.add('is-active');
+  gameSurface.setPointerCapture(event.pointerId);
+});
+
+gameSurface.addEventListener('pointermove', event => {
+  if (event.pointerId !== directionTouch?.pointerId) return;
+  const x = event.clientX - directionTouch.x;
+  const y = event.clientY - directionTouch.y;
+  const distance = Math.hypot(x, y);
+  const travel = directionTouch.travel;
+  const strength = Math.min(1, Math.max(0, (distance - 3) / (travel - 3)));
+  axis = distance ? { x: x / distance * strength, y: y / distance * strength } : { x: 0, y: 0 };
+  knob.style.transform = `translate(${axis.x * travel}px, ${axis.y * travel}px)`;
+});
+
+function releaseDirection(event) {
+  if (!directionTouch || (event && event.pointerId !== directionTouch.pointerId)) return;
+  const { pointerId } = directionTouch;
+  directionTouch = null;
+  axis = { x: 0, y: 0 };
+  knob.style.transform = '';
+  pad.classList.remove('is-active');
+  if (gameSurface.hasPointerCapture(pointerId)) gameSurface.releasePointerCapture(pointerId);
+}
+
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  gameSurface.addEventListener(event, releaseDirection);
+}
+window.addEventListener('resize', () => releaseDirection());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseDirection();
+});
 const sprintButton = document.querySelector('#sprint');
 let sprintPointerId = null;
 sprintButton.onpointerdown = event => {
@@ -603,7 +657,7 @@ sprintButton.onkeydown = event => {
   if (event.code === 'Space' || event.code === 'Enter') { event.preventDefault(); sprintHeld = true; }
 };
 sprintButton.onkeyup = sprintButton.onblur = () => { sprintHeld = false; };
-window.addEventListener('blur', () => { sprintHeld = false; axis = { x: 0, y: 0 }; });
+window.addEventListener('blur', () => { sprintHeld = false; releaseDirection(); });
 
 for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot']]) {
   const button = document.getElementById(id);

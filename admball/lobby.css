@@ -774,6 +774,31 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .physical-pitch .actor { min-width: 0; aspect-ratio: 1; }
 .physical-pitch .actor.self { transform: translate(-50%, -50%); }
 
+.game { touch-action: none; }
+.game .actions {
+  right: calc(clamp(18px, 4vw, 56px) + env(safe-area-inset-right));
+  bottom: calc(clamp(16px, 5dvh, 42px) + env(safe-area-inset-bottom));
+  gap: clamp(10px, 2.7dvh, 20px);
+}
+.game .pad {
+  z-index: 0;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  transition: opacity 90ms ease;
+}
+.game .pad.is-active { visibility: visible; opacity: .86; }
+.game .actions { z-index: 1; }
+.game .pitch {
+  background: linear-gradient(0deg, #07182cb3, #0c203c25 54%, #09172d94),
+    url("./lobby-stadium.png") center 52% / cover no-repeat, #0d2540;
+}
+.game .pitch-scene.physical-pitch {
+  box-shadow: 0 0 0 1px #d4edf76b, 0 8px 20px #03111ed9;
+}
+
 .shell:has(.browser-heading) {
   min-height: 100dvh;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))

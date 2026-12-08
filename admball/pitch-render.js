@@ -4,6 +4,31 @@ export function pitchBounds(mode) {
   return { width: mode.width + 2 * P.margin, height: mode.height + 2 * P.margin };
 }
 
+function drawGoal(line, mouth, side) {
+  const back = line + P.netDepth;
+  const roof = line + 9;
+  const depth = 12;
+  const footprint = `M${line} ${-mouth}H${back}V${mouth}H${line}Z`;
+  const frame = `M${line} ${-mouth}L${roof} ${-mouth-depth}V${mouth-depth}L${line} ${mouth}
+    M${roof} ${-mouth-depth}L${back} ${-mouth}V${mouth}L${roof} ${mouth-depth}`;
+  return `
+    <g transform="scale(${side} 1)">
+      <path d="${footprint}" fill="#061d15" opacity=".48" transform="translate(0 7)"/>
+      <path d="${footprint}" fill="url(#net-shade)"/>
+      <path d="M${roof} ${-mouth-depth}L${back} ${-mouth}V${mouth}L${roof} ${mouth-depth}Z"
+        fill="url(#field-net)"/>
+      <path d="M${line} ${-mouth}L${roof} ${-mouth-depth}L${back} ${-mouth}Z
+        M${line} ${mouth}L${roof} ${mouth-depth}L${back} ${mouth}Z"
+        fill="url(#field-net)" stroke="#b3c8c7" stroke-width="1"/>
+      <path d="${frame}" fill="none" stroke="#132f30" stroke-width="6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${frame}" fill="none" stroke="url(#goal-metal)" stroke-width="3.5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="${line}" cy="${-mouth}" r="${P.postRadius}" fill="url(#goal-post)" stroke="#58767e"/>
+      <circle cx="${line}" cy="${mouth}" r="${P.postRadius}" fill="url(#goal-post)" stroke="#58767e"/>
+    </g>`;
+}
+
 export function drawPitch(svg, mode) {
   const bounds = pitchBounds(mode);
   const x = mode.width / 2, y = mode.height / 2, mouth = mode.goal / 2;
@@ -20,6 +45,16 @@ export function drawPitch(svg, mode) {
       <pattern id="field-net" width="9" height="9" patternUnits="userSpaceOnUse">
         <path d="M0 4.5 4.5 0 9 4.5 4.5 9Z" stroke="#ecfff8" stroke-opacity=".58" fill="none"/>
       </pattern>
+      <linearGradient id="net-shade">
+        <stop stop-color="#244f44" stop-opacity=".15"/>
+        <stop offset="1" stop-color="#06191c" stop-opacity=".72"/>
+      </linearGradient>
+      <linearGradient id="goal-metal" x2="0" y2="1">
+        <stop stop-color="#fff"/><stop offset=".55" stop-color="#d7eaed"/><stop offset="1" stop-color="#7d9ca4"/>
+      </linearGradient>
+      <radialGradient id="goal-post" cx=".32" cy=".24" r=".8">
+        <stop stop-color="#fff"/><stop offset=".55" stop-color="#e5f3f6"/><stop offset="1" stop-color="#6e9099"/>
+      </radialGradient>
     </defs>
     <rect x="${-bounds.width / 2}" y="${-bounds.height / 2}" width="${bounds.width}" height="${bounds.height}" fill="#174a38"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-turf)"/>
@@ -32,14 +67,7 @@ export function drawPitch(svg, mode) {
       <path d="M${170-x} -65a65 65 0 0 1 0 130 M${x-170} -65a65 65 0 0 0 0 130"/>
     </g>
     <circle r="3.5" fill="#dbedce"/>
-    ${[-1, 1].map(side => `
-      <g transform="scale(${side} 1)">
-        <rect x="${x}" y="${-mouth}" width="${P.netDepth}" height="${mode.goal}" fill="#081e21" opacity=".65"/>
-        <rect x="${x}" y="${-mouth}" width="${P.netDepth}" height="${mode.goal}" fill="url(#field-net)"/>
-        <path d="M${x} ${-mouth}h${P.netDepth}v${mode.goal}h-${P.netDepth}" fill="none" stroke="#e5f4f4" stroke-width="3"/>
-        <circle cx="${x}" cy="${-mouth}" r="${P.postRadius}" fill="#f5faff" stroke="#6e8e98" stroke-width="2"/>
-        <circle cx="${x}" cy="${mouth}" r="${P.postRadius}" fill="#f5faff" stroke="#6e8e98" stroke-width="2"/>
-      </g>
-    `).join('')}
+    ${drawGoal(x, mouth, -1)}
+    ${drawGoal(x, mouth, 1)}
   `;
 }
