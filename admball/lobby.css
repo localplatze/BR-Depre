@@ -1109,6 +1109,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 /* Futebol Real HUD */
 .game .pad {
   bottom: calc(38px + env(safe-area-inset-bottom));
+  width: clamp(88px, min(30dvh, 30vw), 176px);
   transform: none;
   visibility: visible;
   opacity: .72;
@@ -1133,7 +1134,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 }
 .game .pad.is-active { opacity: 1; }
 .game .actions {
-  --touch-size: clamp(54px, min(24dvh, 19vw), 148px);
+  --touch-size: clamp(50px, min(20dvh, 17vw), 124px);
   grid-template: repeat(2, auto) / auto auto;
   gap: clamp(6px, 1.8dvh, 12px);
   bottom: calc(14px + env(safe-area-inset-bottom));
@@ -1296,8 +1297,10 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   color: #f0f7ff;
 }
 #matchChat summary {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   width: fit-content;
   min-width: 62px;
   min-height: 38px;
@@ -1317,25 +1320,42 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   left: 50%;
   width: min(320px, calc(100vw - 24px));
   transform: translateX(-50%);
-  padding: 9px;
-  border: 1px solid #789bb0;
-  border-radius: 12px;
-  background: #0d263a;
+  padding: 10px;
+  border: 1px solid #5a829a;
+  border-radius: 14px;
+  background: #102b3d;
+  box-shadow: 0 6px 18px #071a28a6;
 }
+#matchChat summary svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#matchChat summary:focus-visible { outline: 2px solid #ffe08d; outline-offset: 2px; }
 #chatMessages {
   display: grid;
   align-content: start;
-  gap: 4px;
-  height: clamp(42px, 16dvh, 100px);
+  gap: 3px;
+  height: clamp(44px, 21dvh, 142px);
   margin: 0 0 8px;
-  padding: 0;
+  padding: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-radius: 8px;
+  background: #091e2d;
   list-style: none;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font: 500 13px/1.35 system-ui, sans-serif;
 }
-#chatMessages strong { color: #9bd9f8; }
+#chatMessages li { padding: 4px 6px; }
+#chatMessages li:nth-child(even) { background: #143346; border-radius: 5px; }
+.chat-author { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
+.chat-author strong,#spectatorChat strong { color: #a8e1f7; }
+.chat-author span { color: #c1d2df; font-size: 10px; }
 #quickChat, #chatForm { display: flex; flex-wrap: wrap; gap: 5px; }
 #chatForm { margin-top: 7px; flex-wrap: nowrap; }
 .chat-panel button,.chat-panel input {
@@ -1347,6 +1367,34 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   font: 650 12px/1 system-ui, sans-serif;
 }
 .chat-panel input { flex: 1; min-width: 0; padding-inline: 8px; }
+#quickChat button { background: #122f42; }
+#chatForm button { background: #b8e4ee; border-color: #b8e4ee; color: #142e40; }
 #chatStatus:not(:empty) { display: block; margin-top: 6px; }
+.actor:has(.actor-chat) { z-index: 5; }
+.actor-chat,#spectatorChat:not(:empty) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(32vw, 150px);
+  padding: 4px 7px;
+  border: 1px solid #afc9d5;
+  border-radius: 8px;
+  background: #0b2639f5;
+  color: #f2f8fc;
+  box-shadow: 0 2px 6px #1429208a;
+  font: 650 10px/1.25 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.actor-chat { bottom: calc(100% + 15px); }
+.actor:has(.actor-reaction) .actor-chat { bottom: calc(100% + 45px); }
+#spectatorChat:not(:empty) {
+  z-index: 9;
+  bottom: calc(51px + env(safe-area-inset-bottom));
+  max-width: min(54vw, 245px);
+  font-size: 12px;
+}
+#matchChat[open] + #spectatorChat { display: none; }
 .game:not(.is-shootout) .penalty-ball-picker { display: none; }
 .game.is-penalty :is(#matchMetrics,#matchChat,#matchSpectators,#matchCountdown) { display: none; }

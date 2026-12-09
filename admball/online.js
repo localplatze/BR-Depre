@@ -1202,6 +1202,7 @@ const chatPanel = document.querySelector('#matchChat');
 const chatForm = document.querySelector('#chatForm');
 const chatText = document.querySelector('#chatText');
 const chatMessages = document.querySelector('#chatMessages');
+const spectatorChat = document.querySelector('#spectatorChat');
 const chatStatus = document.querySelector('#chatStatus');
 const chatTimes = new Map();
 const pingMetric = document.querySelector('#matchPing');
@@ -1222,6 +1223,8 @@ if (penaltyMode) {
 function resetChat() {
   chatTimes.clear();
   chatMessages.replaceChildren();
+  spectatorChat.replaceChildren();
+  document.querySelectorAll('.actor-chat').forEach(node => node.remove());
   chatForm.reset();
   chatStatus.textContent = '';
   chatPanel.open = false;
@@ -1257,13 +1260,37 @@ function showChat(uid, text) {
   const message = chatMessage(text);
   if (!player || !message) return;
   const row = document.createElement('li');
+  const author = document.createElement('div');
+  author.className = 'chat-author';
   const name = document.createElement('strong');
   name.textContent = player.name || 'Jogador';
-  row.append(name, ' ' + message);
+  author.append(name);
+  if (player.spectator) {
+    const role = document.createElement('span');
+    role.textContent = 'Espectador';
+    author.append(role);
+  }
+  row.append(author, message);
   chatMessages.append(row);
   if (chatMessages.childElementCount > 30) chatMessages.firstElementChild.remove();
   chatMessages.scrollTop = chatMessages.scrollHeight;
   if (!chatPanel.open && uid !== me.uid) chatPanel.classList.add('has-unread');
+
+  const actor = actorNodes.get(uid);
+  const bubble = document.createElement('span');
+  bubble.setAttribute('aria-hidden', 'true');
+  if (player.spectator) {
+    bubble.append(name.cloneNode(true), ' ' + message);
+    spectatorChat.replaceChildren(bubble);
+  } else if (actor && !actor.hidden) {
+    actor.querySelector('.actor-chat')?.remove();
+    bubble.className = 'actor-chat';
+    bubble.textContent = message;
+    actor.append(bubble);
+  } else {
+    return;
+  }
+  setTimeout(() => bubble.remove(), Math.min(7000, 3100 + message.length * 28));
 }
 
 function relayChat(uid, text) {
