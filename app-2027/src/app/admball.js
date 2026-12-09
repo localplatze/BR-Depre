@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
@@ -26,6 +26,10 @@ function receiveWebAuthLog(message) {
 
 export default function AdmballScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams();
+  const route = mode === 'tic-tac-toe' ? 'jogo-da-velha' : mode === 'shootout' ? 'shootout' : '';
+  const gameUrl = route ? `${GAME_URL}/${route}` : GAME_URL;
+  const gameTitle = mode === 'tic-tac-toe' ? 'Jogo da Velha' : mode === 'shootout' ? 'Duelo de Pênaltis' : 'ADMBall';
   const webView = useRef(null);
   const identitySendInFlight = useRef(null);
   const [uid, setUid] = useState(null);
@@ -131,7 +135,7 @@ export default function AdmballScreen() {
     <Stack.Screen options={{ gestureEnabled: false }} />
     {Platform.OS !== 'web' && <WebView
       ref={webView}
-      source={{ uri: GAME_URL }}
+      source={{ uri: gameUrl }}
       style={styles.web}
       originWhitelist={['https://brdadepre.vercel.app']}
       javaScriptEnabled
@@ -144,7 +148,7 @@ export default function AdmballScreen() {
       onMessage={onMessage}
       onShouldStartLoadWithRequest={(request) => request.url === GAME_URL || request.url.startsWith(`${GAME_URL}/`)}
     />}
-    {Platform.OS === 'web' && <iframe title="ADMBall" src={GAME_URL} style={{ width: '100%', height: '100%', border: 0 }} />}
+    {Platform.OS === 'web' && <iframe title={gameTitle} src={gameUrl} style={{ width: '100%', height: '100%', border: 0 }} />}
     {loading && Platform.OS !== 'web' && <View style={styles.overlay}><ActivityIndicator color="#b9f276" /><Text style={styles.muted}>Abrindo o campo…</Text></View>}
     {failed && <View style={styles.error}><Text style={styles.errorTitle}>A página do ADMBall ainda não está publicada</Text><Text style={styles.muted}>Quando a rota /admball subir no site, ela abrirá aqui.</Text><Pressable onPress={() => webView.current?.reload()} style={styles.retry}><Text style={styles.retryText}>Tentar novamente</Text></Pressable></View>}
     <Pressable accessibilityRole="button" accessibilityLabel="Sair do ADMBall" onPress={Platform.OS === 'web' ? () => router.back() : confirmExit} style={styles.exit}><Text style={styles.exitText}>×</Text></Pressable>

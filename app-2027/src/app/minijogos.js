@@ -71,7 +71,32 @@ export default function MinigamesScreen() {
           </View>
         </View>
 
-        <Text style={styles.comingSoon}>Mais jogos entram em campo em breve.</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Abrir Duelo de Pênaltis, disputa um contra um"
+          onPress={() => router.push({ pathname: '/admball', params: { mode: 'shootout' } })}
+          style={({ pressed }) => [styles.penaltyCard, pressed && styles.cardPressed]}
+        >
+          <MaterialDesignIcons name="soccer" size={32} color="#FFD58A" />
+          <View style={styles.detailCopy}>
+            <Text style={styles.penaltyTitle}>Duelo de Pênaltis</Text>
+            <Text style={styles.detailSubtitle}>1×1 · Alterne entre cobrar e defender.</Text>
+          </View>
+          <MaterialDesignIcons name="arrow-right" size={21} color="#FFD58A" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Abrir Jogo da Velha online"
+          onPress={() => router.push({ pathname: '/admball', params: { mode: 'tic-tac-toe' } })}
+          style={({ pressed }) => [styles.penaltyCard, pressed && styles.cardPressed]}
+        >
+          <Text style={styles.ticIcon}>×○</Text>
+          <View style={styles.detailCopy}>
+            <Text style={styles.penaltyTitle}>Jogo da Velha</Text>
+            <Text style={styles.detailSubtitle}>1×1 · Faça três em linha.</Text>
+          </View>
+          <MaterialDesignIcons name="arrow-right" size={21} color="#FFD58A" />
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -106,6 +131,8 @@ const styles = StyleSheet.create({
   detailCopy: { flex: 1 },
   detailTitle: { color: '#ECF3FC', fontSize: 12, fontWeight: '800' },
   detailSubtitle: { color: '#A9BCD1', fontSize: 10, lineHeight: 15, marginTop: 3 },
-  comingSoon: { color: '#8FA8C3', fontSize: 10, textAlign: 'center', marginTop: 25 },
+  penaltyCard: { marginTop: 22, minHeight: 82, paddingHorizontal: 16, paddingVertical: 12, gap: 13, flexDirection: 'row', alignItems: 'center', borderRadius: 16, borderWidth: 1, borderColor: '#78645C', backgroundColor: '#292A40' },
+  penaltyTitle: { color: '#FFF2D6', fontSize: 19, fontWeight: '900' },
+  ticIcon: { color: '#FFD58A', fontSize: 21, fontWeight: '900' },
   pressed: { opacity: .75 },
 });

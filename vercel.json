@@ -3,6 +3,10 @@
     {
       "source": "/admball/shootout",
       "destination": "/admball/index.html"
+    },
+    {
+      "source": "/admball/jogo-da-velha",
+      "destination": "/admball/index.html"
     }
   ]
 }

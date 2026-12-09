@@ -83,3 +83,51 @@
 @media (prefers-reduced-motion: reduce) {
   .is-shot .penalty-ball,.is-shot .penalty-kicker,.is-dive .penalty-keeper { animation-duration: .01ms; animation-delay: 0ms; }
 }
+
+.penalty-targets:not([hidden]) {
+  inset: 16% 24.7% 43.9%;
+  grid-template-rows: repeat(3,minmax(0,1fr));
+}
+.penalty-targets [data-zone="4"] { grid-column: 3; }
+.penalty-status { top: 2%; pointer-events: none; }
+.penalty-attempts { display: none; }
+.is-shootout .score-team-details { display: grid; justify-items: center; gap: 2px; }
+.is-shootout .penalty-attempts { display: flex; align-items: center; gap: 3px; }
+.penalty-attempts i {
+  width: clamp(5px, 1.8dvh, 9px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #d6e6f4a3;
+  background: #122840;
+}
+.penalty-attempts i.scored { background: #82eb91; border-color: #bdf4ac; }
+.penalty-attempts i.missed { background: #ff7980; border-color: #ffabb0; }
+.penalty-attempts > span { font-size: 10px; }
+.tic-stage {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(5px, 2dvh, 14px);
+  background: radial-gradient(ellipse at 50% 16%, #253b5c, #10162c 70%);
+}
+.tic-status { margin: 0; color: #ffe0a4; font-size: clamp(15px, 3.8dvh, 24px); font-weight: 800; }
+.tic-board {
+  display: grid;
+  width: min(78vw, 65dvh, 395px);
+  aspect-ratio: 1;
+  grid-template: repeat(3,1fr) / repeat(3,1fr);
+  gap: clamp(4px, 1dvh, 8px);
+}
+.tic-board button {
+  min-width: 0;
+  touch-action: manipulation;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid #749dc686;
+  background: #1b3150;
+  color: #a4deff;
+  font: 900 clamp(26px, 10dvh, 66px)/1 system-ui, sans-serif;
+}
+.tic-board button[data-mark="O"] { color: #ffb8a7; }
+.tic-board button.winning { border-color: #f8d77e; background: #3b4260; }
+.tic-board button:not(:disabled):is(:hover,:focus-visible) { background: #2d5078; }
