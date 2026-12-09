@@ -11,7 +11,8 @@ export const PHYSICS = {
   acceleration: .12, maxSpeed: 3.2, playerDrag: .96, ballDrag: .99,
   playerBounce: .5, ballBounce: .85, netBounce: .22,
   sprintFactor: 1.45, drain: 35, recharge: 20, rechargeDelay: .8,
-  reach: 30, shot: 8.5, pass: 5.2, power: 12.5, powerRecharge: 15,
+  reach: 36, shot: 8.5, pass: 5.2, power: 12.5, powerRecharge: 15,
+  controlRadius: 43, controlMaxBallSpeed: 3.6, controlReleaseFrames: 12,
 };
 
 const P = PHYSICS;
@@ -39,6 +40,24 @@ export function actionDirection(player, ball, input, kind) {
   const y = passingWithInput ? input.y : ball.y - player.y;
   const length = Math.hypot(x, y);
   return length > .0001 ? { x: x / length, y: y / length } : null;
+}
+
+function assistBallControl(ball, entries) {
+  if (Math.hypot(ball.vx, ball.vy) > P.controlMaxBallSpeed) return;
+  let closest = null;
+  let distance = P.controlRadius;
+  for (const [, body] of entries) {
+    const gap = Math.hypot(ball.x - body.x, ball.y - body.y);
+    if (gap >= distance) continue;
+    closest = body;
+    distance = gap;
+  }
+  const contact = P.playerRadius + P.ballRadius + 1;
+  if (!closest || distance <= contact) return;
+  const strength = Math.min(.17, (distance - contact) * .022)
+    * (1 - (distance - contact) / (P.controlRadius - contact));
+  ball.vx += (closest.x - ball.x) / distance * strength;
+  ball.vy += (closest.y - ball.y) / distance * strength;
 }
 
 function restrictKickoff(body, mode, attacking) {
@@ -129,6 +148,7 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
   const entries = Object.entries(positions);
   const posts = [-halfX, halfX].flatMap(x => [-opening, opening].map(y => ({ x, y, vx: 0, vy: 0 })));
   const idle = { x: 0, y: 0, sprint: false };
+  ball.controlLock = Math.max(0, (ball.controlLock || 0) - 1);
   for (const [uid, body] of entries) {
     const input = inputs.get(uid) || idle;
     body.powerCooldown = Math.max(0, (body.powerCooldown || 0) - 1 / P.hz);
@@ -141,17 +161,23 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
       const direction = distance <= P.reach ? actionDirection(body, ball, input, action.kind) : null;
       if (direction) {
         const power = P[action.kind];
-        ball.vx += direction.x * power;
-        ball.vy += direction.y * power;
+        const forward = ball.vx * direction.x + ball.vy * direction.y;
+        const sidewaysX = ball.vx - forward * direction.x;
+        const sidewaysY = ball.vy - forward * direction.y;
+        ball.vx = direction.x * power + sidewaysX * .18;
+        ball.vy = direction.y * power + sidewaysY * .18;
+        ball.controlLock = P.controlReleaseFrames;
         if (action.kind !== 'pass') { body.vx *= .85; body.vy *= .85; }
         if (action.kind === 'power') body.powerCooldown = P.powerRecharge;
         state.kickoffTeam = null;
         state.coinFace = null;
         actions.delete(uid);
         onTouch(uid);
+        continue;
       }
     }
   }
+  if (!state.goalSide && !state.kickoffTeam && !ball.controlLock) assistBallControl(ball, entries);
   ball.vx *= P.ballDrag;
   ball.vy *= P.ballDrag;
   const speed = Math.hypot(ball.vx, ball.vy);

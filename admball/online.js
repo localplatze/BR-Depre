@@ -497,7 +497,7 @@ function queueAction(uid, kind) {
   const now = performance.now();
   if (now - (actionTimes.get(uid) ?? -Infinity) < 130) return;
   actionTimes.set(uid, now);
-  liveActions.set(uid, { kind, frames: 17 });
+  liveActions.set(uid, { kind, frames: 21 });
 }
 
 function tick(t) {
