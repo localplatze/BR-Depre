@@ -182,10 +182,32 @@ function updateConnectionLabel() {
   if (!status || !roomData) return;
   const hosting = roomData.hostUid === me.uid;
   const players = Object.values(roomData.players || {}).filter(player => player.uid !== me.uid && !player.spectator);
-  const connected = hosting ? players.every(player => matchTransport?.ready(player.uid)) : matchTransport?.ready(roomData.hostUid);
-  status.textContent = connected ? '' : 'Conectando via WebRTC… Se demorar, tente outra rede.';
+  const pending = hosting ? players.filter(player => !matchTransport?.ready(player.uid)) : [];
+  const connected = hosting ? !pending.length : matchTransport?.ready(roomData.hostUid);
+  status.textContent = connected ? '' : hosting
+    ? 'Conectando: ' + pending.map(player => player.name || 'Jogador').join(', ')
+    : 'Conectando ao anfitrião… Se demorar, tente outra rede.';
   const start = document.querySelector('#start');
-  if (start) start.disabled = !connected;
+  if (start) {
+    start.disabled = !hasConnectedTeams();
+    start.querySelector('span').textContent = pending.length && !start.disabled
+      ? 'COMEÇAR COM CONECTADOS' : 'COMEÇAR PARTIDA';
+  }
+  for (const marker of root.querySelectorAll('[data-connection-uid]')) {
+    const ready = hosting ? isPlayerConnected(marker.dataset.connectionUid) : connected;
+    marker.classList.toggle('is-pending', !ready);
+    marker.setAttribute('aria-label', ready ? 'Conectado' : 'Conectando');
+  }
+}
+
+function isPlayerConnected(uid) {
+  return uid === me.uid || Boolean(matchTransport?.ready(uid));
+}
+
+function hasConnectedTeams() {
+  const players = Object.values(roomData?.players || {});
+  return ['blue', 'red'].every(team => players.some(player =>
+    player.team === team && !player.spectator && isPlayerConnected(player.uid)));
 }
 
 function receiveMatchMessage(sender, message) {
@@ -316,7 +338,10 @@ function showRoom(){
   document.querySelectorAll('[data-switch-team]').forEach(button=>button.onclick=()=>switchTeam(button.dataset.switchTeam));
   document.querySelector('#roomDuration')?.addEventListener('change',event=>updateRoomDuration(Number(event.currentTarget.value),event.currentTarget));
   document.querySelector('#start')?.addEventListener('click',showCoinPicker);
-  if (!document.querySelector('#matchConnection')) { const status = document.createElement('p'); status.id = 'matchConnection'; status.setAttribute('role', 'status'); root.prepend(status); }
+  const status = document.createElement('small');
+  status.id = 'matchConnection';
+  status.setAttribute('role', 'status');
+  root.querySelector('.lobby-ready-copy > span:last-child')?.append(status);
 }
 async function updateRoomDuration(seconds,control){
   if(![120,180,300].includes(seconds)||roomData.hostUid!==me.uid||roomData.status!=='waiting')return;
@@ -330,7 +355,7 @@ async function updateRoomDuration(seconds,control){
 }
 function durationOptionsForRoom(){const cap=roomData?.teamSize||1;return roomData?.duration||((cap<3?2:cap===3?3:5)*60)}
 function teamSlots(team){
-  const members=Object.values(roomData.players||{}).filter(p=>!p.spectator&&p.team===team),slots=members.map(p=>`<div class="lobby-player ${p.uid===me.uid?'is-you':''}">${playerIdentityMarkup(p,'lobby-player-art')}<span class="lobby-player-copy"><strong>${esc(p.name||'Jogador')}${p.uid===me.uid?'<i>VOCÊ</i>':''}${p.uid===roomData.hostUid?'<i class="host-tag">HOST</i>':''}</strong><small>${esc(p.teamName||'Time sem nome')}</small></span><i class="lobby-connected" aria-label="Conectado"></i></div>`);
+  const members=Object.values(roomData.players||{}).filter(p=>!p.spectator&&p.team===team).sort((a,b)=>Number(b.uid===roomData.hostUid)-Number(a.uid===roomData.hostUid)),slots=members.map(p=>`<div class="lobby-player ${p.uid===me.uid?'is-you':''}">${playerIdentityMarkup(p,'lobby-player-art')}<span class="lobby-player-copy"><strong>${esc(p.name||'Jogador')}${p.uid===me.uid?'<i>VOCÊ</i>':''}${p.uid===roomData.hostUid?'<i class="host-tag">HOST</i>':''}</strong><small>${esc(p.teamName||'Time sem nome')}</small></span><i class="lobby-connected" data-connection-uid="${esc(p.uid)}" aria-label="Conectando"></i></div>`);
   for(let i=members.length;i<(roomData.teamSize||1);i+=1)slots.push('<div class="lobby-player vacant"><span class="lobby-crest vacancy-mark">+</span><span class="lobby-player-copy"><strong>Vaga aberta</strong><small>Aguardando jogador</small></span></div>');
   return slots.join('');
 }
@@ -380,7 +405,15 @@ async function startMatch(pick) {
     alert('É preciso ter um jogador em cada time.');
     return;
   }
-  if (players.some(player => player.uid !== me.uid && !matchTransport?.ready(player.uid))) return;
+  if (!hasConnectedTeams()) {
+    alert('Aguarde pelo menos um jogador conectado em cada time.');
+    return;
+  }
+  const pending = players.filter(player => !isPlayerConnected(player.uid));
+  if (pending.length && !confirm(
+    'Ainda conectando: ' + pending.map(player => player.name || 'Jogador').join(', ')
+    + '. Começar mesmo assim? Eles poderão jogar assim que conectarem.'
+  )) return;
   const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
   const hostTeam = roomData.players[me.uid].team;
   const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);

@@ -1075,6 +1075,9 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   background: linear-gradient(to right, #d58bff var(--power), #342044 var(--power));
 }
 .actor-reaction { bottom: calc(100% + 15px); }
+.lobby-connected.is-pending { background: #ffce6e; }
+#matchConnection:empty { display: none; }
+#matchConnection:not(:empty) { display: block; color: #ffe1a4; }
 
 .game { --top-safe: max(12px, env(safe-area-inset-top)); --hud-height: calc(50px + var(--top-safe)); }
 .game .game-topbar {
