@@ -1,0 +1,85 @@
+.game.is-penalty { --arcade-ink: #080e21; --arcade-gold: #ffd477; }
+.is-penalty .pitch,.is-penalty .mobile-controls,.is-penalty .reaction-controls,
+.is-penalty #matchFps,.is-penalty #kickoffStatus { display: none; }
+.penalty-stage {
+  position: absolute;
+  inset: var(--hud-height) 0 0;
+  overflow: hidden;
+  background: #103e33;
+  isolation: isolate;
+}
+.penalty-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.penalty-targets:not([hidden]) {
+  position: absolute;
+  z-index: 3;
+  inset: 35.4% 24.7% 43.9%;
+  display: grid;
+  grid-template: repeat(2, minmax(0,1fr)) / repeat(3, minmax(0,1fr));
+  gap: 3px;
+}
+.penalty-targets button {
+  min-width: 0;
+  padding: 0;
+  border: 1px solid #f5e1a45e;
+  border-radius: 3px;
+  background: #10273d99;
+  color: #fff1c6;
+  font-size: clamp(15px, 5vh, 27px);
+  font-weight: 900;
+  touch-action: manipulation;
+}
+.penalty-targets button:is(:active,:focus-visible) { background: #ffe5a3; color: #172139; }
+.penalty-status {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 12%;
+  width: max-content;
+  max-width: 88%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid #ffe4a269;
+  background: #101b32ed;
+  color: var(--arcade-gold);
+  text-align: center;
+  font-weight: 900;
+  font-size: clamp(14px, 4vh, 26px);
+}
+.penalty-player {
+  --kit: #ed7f68;
+  position: absolute;
+  z-index: 1;
+  width: clamp(17px, 6vh, 43px);
+  aspect-ratio: .63;
+  transform: translate(-50%,-75%);
+  border-radius: 25% 25% 21% 21%;
+  background: linear-gradient(var(--kit) 0 67%,#121e33 67%);
+  box-shadow: 0 6px 0 -2px #082a25, 0 0 0 2px #162439;
+}
+.penalty-player::before {
+  content: ""; position: absolute; inset: -25% 24% auto; aspect-ratio: 1;
+  border-radius: 48% 48% 42% 42%; background: #c88c59; box-shadow: inset 0 3px #352a28;
+}
+.penalty-player i { position: absolute; inset: 25% -24% auto; height: 15%; background: var(--kit); border-radius: 5px; }
+.penalty-keeper { left: 50%; top: 54%; }
+.penalty-kicker { left: 45%; top: 90%; --kit: #4ab4ff; }
+[data-shooter="red"] .penalty-kicker { --kit: #ed7f68; }
+[data-shooter="red"] .penalty-keeper { --kit: #4ab4ff; }
+.penalty-ball {
+  position: absolute; z-index: 2; left: 50%; top: 86%; transform: translate(-50%,-50%);
+  width: clamp(11px, 4vh, 24px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 45% 37%, #1b2735 0 18%, transparent 20%), radial-gradient(circle at 30% 25%, #fff, #dce7df 67%, #749692);
+  box-shadow: 0 4px 5px #092b24b0;
+}
+.is-shot .penalty-ball { animation: penalty-flight .67s cubic-bezier(.3,.1,.44,1) both; }
+.is-shot .penalty-kicker { animation: penalty-run .34s ease-out both; }
+.is-dive .penalty-keeper { animation: penalty-dive .52s .11s ease-out both; }
+@keyframes penalty-flight {
+  0%,34% { left: 50%; top: 86%; }
+  100% { left: var(--shot-x); top: var(--shot-y); transform: translate(-50%,-50%) scale(.54) rotate(225deg); }
+}
+@keyframes penalty-run { to { left: 48%; top: 84%; transform: translate(-50%,-75%) rotate(-15deg); } }
+@keyframes penalty-dive { to { left: var(--dive-x); top: var(--dive-y); transform: translate(-50%,-50%) rotate(72deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .is-shot .penalty-ball,.is-shot .penalty-kicker,.is-dive .penalty-keeper { animation-duration: .01ms; animation-delay: 0ms; }
+}
