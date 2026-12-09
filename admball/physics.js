@@ -11,7 +11,7 @@ export const PHYSICS = {
   acceleration: .12, maxSpeed: 3.2, playerDrag: .96, ballDrag: .99,
   playerBounce: .5, ballBounce: .85, netBounce: .22,
   sprintFactor: 1.45, drain: 35, recharge: 20, rechargeDelay: .8,
-  reach: 27, shot: 8.5, pass: 5.2,
+  reach: 27, shot: 8.5, pass: 5.2, power: 12.5, powerRecharge: 15,
 };
 
 const P = PHYSICS;
@@ -26,7 +26,7 @@ export function kickoff(players, mode) {
         team,
         x: mode.width * (team === 'blue' ? -.31 : .31),
         y: (index - (side.length - 1) / 2) * 48,
-        vx: 0, vy: 0, stamina: 100, recharge: 0,
+        vx: 0, vy: 0, stamina: 100, recharge: 0, powerCooldown: 0,
       };
     });
   }
@@ -131,17 +131,20 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
   const idle = { x: 0, y: 0, sprint: false };
   for (const [uid, body] of entries) {
     const input = inputs.get(uid) || idle;
+    body.powerCooldown = Math.max(0, (body.powerCooldown || 0) - 1 / P.hz);
     accelerate(body, input);
     const action = actions.get(uid);
     if (action && --action.frames <= 0) actions.delete(uid);
-    if (!state.goalSide && action && (!state.kickoffTeam || body.team === state.kickoffTeam)) {
+    if (!state.goalSide && action && (!state.kickoffTeam || body.team === state.kickoffTeam)
+        && (action.kind !== 'power' || body.powerCooldown === 0)) {
       const distance = Math.hypot(ball.x - body.x, ball.y - body.y);
       const direction = distance <= P.reach ? actionDirection(body, ball, input, action.kind) : null;
       if (direction) {
-        const power = action.kind === 'pass' ? P.pass : P.shot;
+        const power = P[action.kind];
         ball.vx += direction.x * power;
         ball.vy += direction.y * power;
-        if (action.kind === 'shot') { body.vx *= .85; body.vy *= .85; }
+        if (action.kind !== 'pass') { body.vx *= .85; body.vy *= .85; }
+        if (action.kind === 'power') body.powerCooldown = P.powerRecharge;
         state.kickoffTeam = null;
         state.coinFace = null;
         actions.delete(uid);

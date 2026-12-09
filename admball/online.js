@@ -161,6 +161,10 @@ const actionTimes = new Map();
 function closeMatchTransport() {
   releaseDirection();
   document.querySelector('#coinReveal')?.remove();
+  document.querySelector('#matchReactions')?.replaceChildren();
+  document.querySelector('#reactionMenu')?.setAttribute('hidden', '');
+  document.querySelector('#reactionToggle')?.setAttribute('aria-expanded', 'false');
+  reactionTimes.clear();
   clearInterval(reconnectTimer);
   matchTransport?.close();
   matchTransport = null;
@@ -195,11 +199,13 @@ function receiveMatchMessage(sender, message) {
       const length = Math.max(1, Math.hypot(message.x, message.y));
       matchInputs.set(sender, { x: message.x / length, y: message.y / length, sprint: message.sprint === true, time: performance.now() });
     }
-    if (message.type === 'action' && ['shot', 'pass'].includes(message.kind)) {
+    if (message.type === 'action' && ['shot', 'pass', 'power'].includes(message.kind)) {
       queueAction(sender, message.kind);
     }
+    if (message.type === 'reaction') sendReaction(sender, message.emoji);
     return;
   }
+  if (sender === roomData.hostUid && message.type === 'reaction') { showReaction(message.uid, message.emoji); return; }
   if (sender !== roomData.hostUid || message.type !== 'snapshot'
       || !Number.isSafeInteger(message.sequence) || message.sequence <= receivedSequence) return;
   receivedSequence = message.sequence;
@@ -385,11 +391,11 @@ async function startMatch(pick) {
     state: {
       positions: kickoff(roomData.players, fieldMode(roomData.teamSize)),
       ball: { x: 0, y: 0, vx: 0, vy: 0 },
-      score: [0, 0], coinFace, kickoffTeam,
+      score: [0, 0], coinFace, kickoffTeam, kickoffTime: 7, clock: roomData.duration,
     },
   });
 }
-function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.max(0,Math.ceil((roomData.endsAt-Math.max(Date.now(),roomData.startedAt))/1000)));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
+function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
@@ -444,7 +450,7 @@ function applyCamera(position, dt) {
   scene.style.transform = `translate(-50%, -50%) translate(${cameraX}px, ${cameraY}px) scale(${cameraScale})`;
 }
 function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}
-function showGoalCard(event){seenGoalEventId=event.id;const banner=document.querySelector('#goalBanner');if(!banner)return;const players=roomData?.players||{},scorer=players[event.scorerUid],assist=players[event.assistUid],team=event.team||'blue';banner.className=`goal-banner show ${team}${event.ownGoal?' own-goal':''}`;const avatar=scorer&&avatarImageUrl(scorer);const face=avatar?`<img class="goal-avatar" src="${avatar}" alt="">`:scorer?.shield?shieldMarkup(scorer,'goal-avatar goal-crest'):'';const scorerName=event.ownGoal?`${scorer?.name||'Jogador'} · CONTRA`:(scorer?.name||'Gol!');banner.innerHTML=`<div class="goal-flash">${event.ownGoal?'GOL CONTRA!':'GOOOOL!'}</div><div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(scorerName)}</strong>${assist&&!event.ownGoal?`<small>ASSISTÊNCIA · ${escapeHtml(assist.name||'Jogador')}</small>`:''}</div></div>`;clearTimeout(goalBannerTimer);goalBannerTimer=setTimeout(()=>banner.classList.remove('show'),3000)}
+function showGoalCard(event){seenGoalEventId=event.id;const banner=document.querySelector('#goalBanner');if(!banner)return;const players=roomData?.players||{},scorer=players[event.scorerUid],assist=players[event.assistUid],team=event.team||'blue';banner.className=`goal-banner show ${team}${event.ownGoal?' own-goal':''}`;const avatar=scorer&&avatarImageUrl(scorer);const face=avatar?`<img class="goal-avatar" src="${avatar}" alt="">`:scorer?.shield?shieldMarkup(scorer,'goal-avatar goal-crest'):'';const scorerName=event.ownGoal?`${scorer?.name||'Jogador'} · CONTRA`:(scorer?.name||'Gol!');banner.innerHTML=`<div class="goal-flash">${event.ownGoal?'GOL CONTRA!':'GOOOOL!'}</div><div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(scorerName)}</strong>${assist&&!event.ownGoal?`<small>ASSISTÊNCIA · ${escapeHtml(assist.name||'Jogador')}</small>`:''}</div></div>`;const tally=roomData.state?.score||[0,0];const scoreBadge=document.createElement('span');scoreBadge.className='goal-tally';scoreBadge.textContent=tally.join(' — ');banner.append(scoreBadge);clearTimeout(goalBannerTimer);goalBannerTimer=setTimeout(()=>banner.classList.remove('show'),2500)}
 let frames = 0, fpsSince = 0, accumulator = 0, goalPause = 0;
 let latestTouch = null, lastInputSend = 0;
 let sprintHeld = false;
@@ -482,6 +488,15 @@ function tick(t) {
   if (hostUid === me.uid) {
     for (const uid of Object.keys(state.positions)) if (!players[uid] || players[uid].spectator) delete state.positions[uid];
     for (const [uid, input] of matchInputs) if (t - input.time > 300) matchInputs.delete(uid);
+    if (state.kickoffTeam) {
+      state.kickoffTime = Math.max(0, (state.kickoffTime ?? 7) - dt);
+      if (!state.kickoffTime) {
+        state.kickoffTeam = null;
+        state.coinFace = null;
+      }
+    } else if (!state.goalSide) {
+      state.clock = Math.max(0, (state.clock ?? roomData.duration) - dt);
+    }
     accumulator += dt * PHYSICS.hz;
     while (accumulator >= 1) {
       accumulator -= 1;
@@ -497,20 +512,25 @@ function tick(t) {
           id: crypto.randomUUID(), team, scorerUid: latestTouch?.uid,
           assistUid: ownGoal ? null : latestTouch?.assistUid, ownGoal,
         };
-        goalPause = 42;
+        goalPause = 150;
         liveActions.clear();
         writeState({ goalEvent });
       }
       if (goalPause && --goalPause === 0) {
         state.kickoffTeam = state.goalSide > 0 ? 'red' : 'blue';
+        state.kickoffTime = 7;
         state.goalSide = null;
         liveActions.clear();
+        const previous = state.positions;
         state.positions = kickoff(players, mode);
+        for (const [uid, player] of Object.entries(state.positions)) {
+          player.powerCooldown = previous[uid]?.powerCooldown || 0;
+        }
         state.ball = { x: 0, y: 0, vx: 0, vy: 0 };
         latestTouch = null;
       }
     }
-    const clock = Math.max(0, Math.ceil((roomData.endsAt - Date.now()) / 1000));
+    const clock = Math.ceil(state.clock ?? roomData.duration);
     if (t - lastWrite >= 50) {
       lastWrite = t;
       writeState({});
@@ -526,10 +546,14 @@ function tick(t) {
   }
   const position = state.positions?.[me.uid];
   sprintButton.style.setProperty('--charge', (position?.stamina ?? 100) / 100);
+  const recharge = position?.powerCooldown || 0;
+  powerButton.disabled = recharge > 0;
+  const powerTime = recharge > 0 ? Math.ceil(recharge) + 's' : '';
+  if (powerButton.dataset.time !== powerTime) powerButton.dataset.time = powerTime;
   paintActors(players);
   paintKickoffAndAim(state, mine, mode);
   applyCamera(playing ? position : null, dt);
-  document.querySelector('#clock').textContent = fmt(Math.max(0, Math.ceil((roomData.endsAt - Date.now()) / 1000)));
+  document.querySelector('#clock').textContent = fmt(Math.ceil(state.clock ?? roomData.duration));
   document.querySelector('#score').textContent = state.score.join(' — ');
 }
 function writeState(values) {
@@ -588,9 +612,10 @@ function paintKickoffAndAim(state, mine, mode) {
   const status = document.querySelector('#kickoffStatus');
   const aim = document.querySelector('#shotGuide');
   const text = state.kickoffTeam
-    ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam)
+    ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam) + ' · ' + Math.ceil(state.kickoffTime ?? 7) + 's'
     : '';
   if (status.textContent !== text) status.textContent = text;
+  aim.parentElement.classList.toggle('kickoff-protected', Boolean(state.kickoffTeam));
   const player = mine && !mine.spectator ? state.positions?.[me.uid] : null;
   const ball = state.ball;
   const distance = player ? Math.hypot(ball.x - player.x, ball.y - player.y) : Infinity;
@@ -687,6 +712,7 @@ let leavingRoom = false;
 async function leaveRoom() {
   const id = roomId;
   if (!id || leavingRoom) return;
+  if (roomData?.status === 'playing' && !confirm('Sair da partida agora?')) return;
   leavingRoom = true;
   try {
     const isHost = roomData?.hostUid === me.uid;
@@ -778,6 +804,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) releaseDirection();
 });
 const sprintButton = document.querySelector('#sprint');
+const powerButton = document.querySelector('#power');
 let sprintPointerId = null;
 sprintButton.onpointerdown = event => {
   if (event.button !== 0 || sprintPointerId !== null) return;
@@ -797,7 +824,7 @@ sprintButton.onkeydown = event => {
 sprintButton.onkeyup = sprintButton.onblur = () => { sprintHeld = false; };
 window.addEventListener('blur', () => { sprintHeld = false; releaseDirection(); });
 
-for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot']]) {
+for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot'], ['power', 'power']]) {
   const button = document.getElementById(id);
   const act = () => {
     if (roomData?.status !== 'playing' || Date.now() < roomData.startedAt || !roomData.state.positions?.[me.uid]) return;
@@ -806,4 +833,47 @@ for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot']]) {
   };
   button.onpointerdown = event => { if (event.button === 0) act(); };
   button.onclick = event => { if (event.detail === 0) act(); };
+}
+
+const reactions = ['👏', '🔥', '😮', '😂'];
+const reactionTimes = new Map();
+const reactionToggle = document.querySelector('#reactionToggle');
+const reactionMenu = document.querySelector('#reactionMenu');
+reactionToggle.onclick = () => {
+  reactionMenu.hidden = !reactionMenu.hidden;
+  reactionToggle.setAttribute('aria-expanded', String(!reactionMenu.hidden));
+};
+for (const emoji of reactions) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = emoji;
+  button.setAttribute('aria-label', ({'👏':'Aplausos','🔥':'Fogo','😮':'Surpresa','😂':'Risada'})[emoji]);
+  button.onclick = () => {
+    reactionMenu.hidden = true;
+    reactionToggle.setAttribute('aria-expanded', 'false');
+    if (roomData?.status !== 'playing') return;
+    if (roomData.hostUid === me.uid) sendReaction(me.uid, emoji);
+    else matchTransport?.send(roomData.hostUid, { type: 'reaction', emoji }, true);
+  };
+  reactionMenu.append(button);
+}
+
+function sendReaction(uid, emoji) {
+  if (!reactions.includes(emoji) || !roomData.players?.[uid]) return;
+  const now = performance.now();
+  if (now - (reactionTimes.get(uid) ?? -Infinity) < 2500) return;
+  reactionTimes.set(uid, now);
+  showReaction(uid, emoji);
+  matchTransport?.broadcast({ type: 'reaction', uid, emoji }, true);
+}
+
+function showReaction(uid, emoji) {
+  if (!reactions.includes(emoji) || !roomData.players?.[uid]) return;
+  const node = document.createElement('span');
+  node.className = 'match-reaction';
+  node.textContent = emoji + ' ' + roomData.players[uid].name;
+  const target = document.querySelector('#matchReactions');
+  while (target.children.length >= 3) target.firstElementChild.remove();
+  target.append(node);
+  setTimeout(() => node.remove(), 2400);
 }

@@ -57,6 +57,8 @@ export function drawPitch(svg, mode) {
     <g fill="none" stroke="#dbedce" stroke-width="2.6" opacity=".9">
       <path d="M${-x} ${-mouth}V${-y}H${x}V${-mouth} M${-x} ${mouth}V${y}H${x}V${mouth} M0 ${-y}V${y}"/>
       <circle r="${mode.circle}"/>
+      <path class="kickoff-divider" d="M0 ${-y}V${-mode.circle} M0 ${mode.circle}V${y}"/>
+      <circle class="kickoff-ring" r="${mode.circle}"/>
       <path d="M${-x} ${-small}h70v${2 * small}h-70 M${x} ${-small}h-70v${2 * small}h70"/>
       <path d="M${-x} ${-large}h170v${2 * large}h-170 M${x} ${-large}h-170v${2 * large}h170"/>
       <path d="M${170-x} -65a65 65 0 0 1 0 130 M${x-170} -65a65 65 0 0 0 0 130"/>

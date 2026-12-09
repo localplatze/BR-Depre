@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
@@ -56,14 +56,21 @@ export default function AdmballScreen() {
     return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(() => {}); };
   }, []));
 
+  const confirmExit = useCallback(() => {
+    Alert.alert('Sair do ADMBall?', 'Se você for o anfitrião, sair pode encerrar a sala.', [
+      { text: 'Continuar', style: 'cancel' },
+      { text: 'Sair', style: 'destructive', onPress: () => router.back() },
+    ]);
+  }, [router]);
+
   useEffect(() => {
     if (Platform.OS === 'web') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      router.back();
+      confirmExit();
       return true;
     });
     return () => subscription.remove();
-  }, [router]);
+  }, [confirmExit]);
 
   const sendIdentity = () => {
     if (!uid) { logAdmballAuth('identity_send_skipped', { errorCode: 'missing_uid' }); return Promise.resolve(); }
@@ -121,6 +128,7 @@ export default function AdmballScreen() {
   if (!uid) return <View style={styles.loading}><ActivityIndicator color="#b9f276" /><Text style={styles.muted}>Conectando ao ADMBall…</Text></View>;
 
   return <View style={styles.container}>
+    <Stack.Screen options={{ gestureEnabled: false }} />
     {Platform.OS !== 'web' && <WebView
       ref={webView}
       source={{ uri: GAME_URL }}
@@ -139,7 +147,7 @@ export default function AdmballScreen() {
     {Platform.OS === 'web' && <iframe title="ADMBall" src={GAME_URL} style={{ width: '100%', height: '100%', border: 0 }} />}
     {loading && Platform.OS !== 'web' && <View style={styles.overlay}><ActivityIndicator color="#b9f276" /><Text style={styles.muted}>Abrindo o campo…</Text></View>}
     {failed && <View style={styles.error}><Text style={styles.errorTitle}>A página do ADMBall ainda não está publicada</Text><Text style={styles.muted}>Quando a rota /admball subir no site, ela abrirá aqui.</Text><Pressable onPress={() => webView.current?.reload()} style={styles.retry}><Text style={styles.retryText}>Tentar novamente</Text></Pressable></View>}
-    <Pressable accessibilityRole="button" accessibilityLabel="Sair do ADMBall" onPress={() => router.back()} style={styles.exit}><Text style={styles.exitText}>×</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Sair do ADMBall" onPress={Platform.OS === 'web' ? () => router.back() : confirmExit} style={styles.exit}><Text style={styles.exitText}>×</Text></Pressable>
   </View>;
 }
 
