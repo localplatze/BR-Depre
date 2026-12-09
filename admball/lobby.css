@@ -816,12 +816,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding-left: 13px;
-  transform-origin: left center;
-  transform: translateY(-50%) rotate(var(--shot-angle));
-  color: white;
-  opacity: .55;
+  transform: translate(-50%, -50%) rotate(var(--shot-angle));
   pointer-events: none;
 }
 #shotGuide i {
@@ -831,7 +826,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   border: solid currentColor;
   border-width: 2px 2px 0 0;
   transform: rotate(45deg);
-  filter: drop-shadow(0 1px 1px #0b2b25);
+  filter: drop-shadow(0 1px 1px #112819);
 }
 .match-card {
   position: fixed;
@@ -926,13 +921,19 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   .coin-reveal .coin-medal,.coin-reveal strong,.coin-reveal-panel > span { animation: none; }
 }
 
-.kickoff-arc { visibility: hidden; }
+.kickoff-arc,.kickoff-midline { visibility: hidden; }
 [data-kickoff-defender="blue"] .kickoff-arc-blue,
 [data-kickoff-defender="red"] .kickoff-arc-red {
   visibility: visible;
   stroke: #ffe16f;
   stroke-width: 5;
   filter: drop-shadow(0 0 3px #482e06);
+}
+[data-kickoff-defender]:not([data-kickoff-defender=""]) .kickoff-midline {
+  visibility: visible;
+  stroke: #ffe16f;
+  stroke-width: 4;
+  stroke-dasharray: 9 5;
 }
 .goal-banner.show {
   border-color: #ffe085;
@@ -1111,10 +1112,28 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   transform: none;
   visibility: visible;
   opacity: .72;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.game .pad::before {
+  content: "";
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from -12deg, #edf8e3b8 0deg 24deg, transparent 24deg 45deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px), #000 calc(100% - 1px), transparent);
+}
+.game .knob {
+  inset: 34% auto auto 34%;
+  width: 32%;
+  border: 2px solid #e1edcfb3;
+  background: #254739c9;
+  box-shadow: 0 2px 5px #132e257d;
 }
 .game .pad.is-active { opacity: 1; }
 .game .actions {
-  --touch-size: clamp(48px, min(15dvh, 15vw), 95px);
+  --touch-size: clamp(54px, min(24dvh, 19vw), 148px);
   grid-template: repeat(2, auto) / auto auto;
   gap: clamp(6px, 1.8dvh, 12px);
   bottom: calc(14px + env(safe-area-inset-bottom));
@@ -1125,36 +1144,37 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   margin: 0;
   width: var(--touch-size);
   height: var(--touch-size);
-  border: 2px solid var(--button-edge);
-  background: radial-gradient(ellipse at 32% 15%, var(--button-light), var(--button-base) 72%);
-  box-shadow: inset 0 0 0 4px #fff2, 0 4px 7px #061b26b3;
-  font-size: clamp(10px, 2.1dvh, 17px);
-  line-height: .96;
-  text-shadow: 0 2px 2px #05151aab;
+  border: 2px solid var(--button-rim);
+  background: radial-gradient(circle at 44% 43%, var(--button-base) 0 59%, var(--button-edge) 60%);
+  box-shadow: inset 0 -4px 0 #0003, inset 0 3px 0 #fff3, 0 4px 8px #142420a6;
+  color: #fff9e3;
+  font: 950 clamp(11px, calc(var(--touch-size) * .20), 29px)/.98 Inter, system-ui, sans-serif;
+  text-shadow: 0 2px 3px #17251b, 0 0 2px #17251b;
   opacity: 1;
 }
 .game .actions #sprint {
   grid-area: 1 / 1 / 2 / 3;
-  --button-light: #3b9959;
-  --button-base: #195438;
-  --button-edge: #99d69c;
+  --button-base: #265b39;
+  --button-edge: #7bb267;
+  --button-rim: #234934;
 }
 .game .actions button#kick {
   grid-area: 2 / 2;
-  width: calc(var(--touch-size) * 1.12);
-  height: calc(var(--touch-size) * 1.12);
-  --button-light: #bb7e20;
-  --button-base: #83500c;
-  --button-edge: #ffe08d;
+  width: calc(var(--touch-size) * 1.23);
+  height: calc(var(--touch-size) * 1.23);
+  font-size: clamp(14px, calc(var(--touch-size) * .31), 45px);
+  --button-base: #8a591c;
+  --button-edge: #e8bb59;
+  --button-rim: #64451d;
 }
 .game .actions #power {
   position: relative;
   inset: auto;
   touch-action: none;
   grid-area: 2 / 1;
-  --button-light: #b55349;
-  --button-base: #742d33;
-  --button-edge: #efa495;
+  --button-base: #7f353a;
+  --button-edge: #d78272;
+  --button-rim: #622e31;
 }
 .game .actions #power::before {
   content: "";
@@ -1166,8 +1186,8 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   background: conic-gradient(#ffbaa7 calc(var(--charge, 1) * 1turn), #412026 0);
 }
 .game .actions button:is(#kick, #power):disabled {
-  opacity: .55;
-  filter: saturate(.4);
+  opacity: .75;
+  filter: saturate(.58);
   cursor: default;
 }
 .game .actions #power:disabled::after {
@@ -1176,7 +1196,8 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
   inset: auto 0 7%;
   font: 800 10px/1 system-ui, sans-serif;
 }
-#shotGuide:not([hidden]) { opacity: 1; }
+#shotGuide:not([hidden]) { opacity: .76; }
+#shotGuide.is-shot:not([hidden]) { opacity: 1; }
 #shotGuide[data-team="blue"] { color: #69d3ff; }
 #shotGuide[data-team="red"] { color: #ff9389; }
 #shotGuide i { width: 7px; height: 7px; border-width: 2px 2px 0 0; }

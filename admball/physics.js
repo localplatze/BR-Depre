@@ -91,23 +91,21 @@ function assistBallControl(ball, entries) {
 function restrictKickoff(body, mode, attacking) {
   const side = body.team === 'blue' ? -1 : 1;
   const radius = P.playerRadius;
-  if (!attacking) {
-    if (body.x * side < radius) {
-      body.x = radius * side;
-      if (body.vx * side < 0) body.vx = 0;
-    }
-  } else if (body.x * side >= 0) {
-    return;
+  if (body.x * side < radius) {
+    body.x = radius * side;
+    if (body.vx * side < 0) body.vx = 0;
   }
+  if (attacking) return;
+
   const distance = Math.hypot(body.x, body.y);
-  const limit = mode.circle + (attacking ? -radius : radius);
-  if (attacking ? distance <= limit : distance >= limit) return;
-  const nx = distance ? body.x / distance : side;
-  const ny = distance ? body.y / distance : 0;
+  const limit = mode.circle + radius;
+  if (distance >= limit) return;
+  const nx = body.x / distance;
+  const ny = body.y / distance;
   body.x = nx * limit;
   body.y = ny * limit;
   const speed = body.vx * nx + body.vy * ny;
-  if (attacking ? speed > 0 : speed < 0) {
+  if (speed < 0) {
     body.vx -= speed * nx;
     body.vy -= speed * ny;
   }
@@ -227,7 +225,6 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
       for (const post of posts) collide(body, post, P.playerRadius + P.postRadius, P.playerInvMass, 0, P.playerBounce);
       if (!state.goalSide && !state.kickoffTeam
           && collide(ball, body, P.ballRadius + P.playerRadius, P.ballInvMass, P.playerInvMass, .22)) onTouch(uid);
-      if (state.kickoffTeam) restrictKickoff(body, mode, body.team === state.kickoffTeam);
       if (state.kickoffTeam && body.team === state.kickoffTeam) {
         collide(body, ball, P.playerRadius + P.ballRadius, P.playerInvMass, 0, 0);
       }
@@ -235,6 +232,9 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
       wall(body, 'x', 'vx', -limitX, limitX, P.playerBounce);
       wall(body, 'y', 'vy', -limitY, limitY, P.playerBounce);
       collideGoalNet(body, previous[i], halfX, opening);
+    }
+    if (state.kickoffTeam) {
+      for (const [, body] of entries) restrictKickoff(body, mode, body.team === state.kickoffTeam);
     }
     for (const post of posts) collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
     if (state.goalSide) {

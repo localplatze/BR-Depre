@@ -35,10 +35,10 @@ export function drawPitch(svg, mode) {
   svg.innerHTML = `
     <defs>
       <linearGradient id="field-turf" x2="0" y2="1">
-        <stop stop-color="#4a8740"/><stop offset="1" stop-color="#316636"/>
+        <stop stop-color="#639c38"/><stop offset="1" stop-color="#4d832e"/>
       </linearGradient>
       <pattern id="field-stripe" width="140" height="40" patternUnits="userSpaceOnUse">
-        <path d="M0 0h70v40H0z" fill="#e9f9ba" opacity=".12"/>
+        <path d="M0 0h70v40H0z" fill="#dbef90" opacity=".18"/>
       </pattern>
       <pattern id="field-grain" width="128" height="128" patternUnits="userSpaceOnUse">
         <image href="/admball/turf-grain.png" width="128" height="128"/>
@@ -61,6 +61,7 @@ export function drawPitch(svg, mode) {
     <g fill="none" stroke="#dbedce" stroke-width="2.6" opacity=".9">
       <path d="M${-x} ${-mouth}V${-y}H${x}V${-mouth} M${-x} ${mouth}V${y}H${x}V${mouth} M0 ${-y}V${y}"/>
       <circle r="${mode.circle}"/>
+      <path class="kickoff-midline" d="M0 ${-y}V${y}"/>
       <path class="kickoff-arc kickoff-arc-blue" d="M0 ${-mode.circle}A${mode.circle} ${mode.circle} 0 0 0 0 ${mode.circle}"/>
       <path class="kickoff-arc kickoff-arc-red" d="M0 ${-mode.circle}A${mode.circle} ${mode.circle} 0 0 1 0 ${mode.circle}"/>
       <path d="M${-x} ${-small}h70v${2 * small}h-70 M${x} ${-small}h-70v${2 * small}h70"/>

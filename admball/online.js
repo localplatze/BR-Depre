@@ -805,13 +805,18 @@ function paintKickoffAndAim(state, mine, mode) {
   if (status.textContent !== text) status.textContent = text;
   aim.parentElement.dataset.kickoffDefender = state.kickoffTeam ? otherTeam(state.kickoffTeam) : '';
   const player = mine && !mine.spectator ? state.positions?.[me.uid] : null;
-  aim.hidden = !player || !shotPreview || performance.now() >= shotPreview.until;
+  const preview = shotPreview && performance.now() < shotPreview.until ? shotPreview : null;
+  const direction = player && !kickButton.disabled ? actionDirection(player, state.ball, axis, 'shot') : null;
+  aim.hidden = !player || (!preview && !direction);
   aim.dataset.team = mine?.team || '';
+  aim.classList.toggle('is-shot', Boolean(preview));
   if (aim.hidden) return;
-  const { x, y, angle } = shotPreview;
+  const { x, y } = preview || state.ball;
+  const angle = preview?.angle ?? Math.atan2(direction.y, direction.x);
+  const offset = PHYSICS.ballRadius + 5;
   const bounds = pitchBounds(mode);
-  aim.style.left = (0.5 + x / bounds.width) * 100 + '%';
-  aim.style.top = (0.5 + y / bounds.height) * 100 + '%';
+  aim.style.left = (0.5 + (x + Math.cos(angle) * offset) / bounds.width) * 100 + '%';
+  aim.style.top = (0.5 + (y + Math.sin(angle) * offset) / bounds.height) * 100 + '%';
   aim.style.setProperty('--shot-angle', angle + 'rad');
 }
 
@@ -1040,7 +1045,7 @@ for (const [id, kind] of [['kick', 'shot'], ['power', 'power']]) {
     const { ball, positions } = roomData.state;
     const direction = actionDirection(positions[me.uid], ball, axis, kind);
     if (direction) {
-      shotPreview = { x: ball.x, y: ball.y, angle: Math.atan2(direction.y, direction.x), until: performance.now() + 240 };
+      shotPreview = { x: ball.x, y: ball.y, angle: Math.atan2(direction.y, direction.x), until: performance.now() + 320 };
     }
     if (roomData.hostUid === me.uid) queueAction(me.uid, kind);
     else matchTransport?.send(roomData.hostUid, { type: 'action', kind }, true);

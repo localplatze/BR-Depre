@@ -19,8 +19,9 @@ function run(state, frames, input = idle) {
 }
 
 test('chute exige alcance e saída liberada; power kick também exige recarga', () => {
-  const state = match();
-  state.ball.x = PHYSICS.reach;
+  const x = -PHYSICS.playerRadius;
+  const state = match(x);
+  state.ball.x = x + PHYSICS.reach;
   state.ball.y = 0;
   assert.equal(canKick(state, 'player', 'shot'), true);
   state.positions.player.powerCooldown = 1;
@@ -39,7 +40,7 @@ test('chute exige alcance e saída liberada; power kick também exige recarga', 
   assert.equal(state.ball.vx, 0);
   assert.equal(actions.size, 0);
 
-  state.ball.x = PHYSICS.reach - 1;
+  state.ball.x = x + PHYSICS.reach - 1;
   actions.set('player', {kind: 'shot', frames: 1});
   stepMatch(state, mode, idle, actions, () => {});
   assert.ok(state.ball.vx > 0);
@@ -67,6 +68,34 @@ test('redes laterais bloqueiam o jogador por dentro e por fora', () => {
       const outside = match(x, edge * (mouth + 25));
       run(outside, 90, new Map([['player', {x: 0, y: -edge}]]));
       assert.ok(Math.abs(outside.positions.player.y) >= mouth + PHYSICS.playerRadius);
+    }
+  }
+});
+
+test('saída trava a meia-linha inteira e reserva o círculo para o time da bola', () => {
+  const radius = PHYSICS.playerRadius;
+  for (const [team, side] of [['blue', -1], ['red', 1]]) {
+    const opponent = team === 'blue' ? 'red' : 'blue';
+    for (const kickoffTeam of [team, opponent]) {
+      for (const y of [0, mode.circle + 30, -(mode.circle + 30)]) {
+        const state = match(side * (mode.circle + 30), y);
+        state.positions.player.team = team;
+        state.ball.x = state.ball.y = 0;
+        state.kickoffTeam = kickoffTeam;
+        const input = new Map([['player', {x: -side, y: 0, sprint: true}]]);
+        run(state, 120, input);
+        const body = state.positions.player;
+        assert.ok(body.x * side >= radius - 1e-8);
+        if (y === 0 && team === kickoffTeam) {
+          assert.equal(canKick(state, 'player', 'shot'), true);
+          stepMatch(state, mode, input, new Map([['player', {kind: 'shot', frames: 1}]]), () => {});
+          assert.equal(state.kickoffTeam, null);
+          run(state, 60, input);
+          assert.ok(body.x * side < 0);
+        } else if (team !== kickoffTeam) {
+          assert.ok(Math.hypot(body.x, body.y) >= mode.circle + radius - 1e-8);
+        }
+      }
     }
   }
 });
