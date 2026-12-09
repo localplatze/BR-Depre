@@ -395,7 +395,7 @@ async function startMatch(pick) {
     },
   });
 }
-function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));document.querySelector('#score').textContent=(roomData.state?.score||[0,0]).join(' — ');}
+function showGame(){root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
@@ -450,7 +450,45 @@ function applyCamera(position, dt) {
   scene.style.transform = `translate(-50%, -50%) translate(${cameraX}px, ${cameraY}px) scale(${cameraScale})`;
 }
 function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}
-function showGoalCard(event){seenGoalEventId=event.id;const banner=document.querySelector('#goalBanner');if(!banner)return;const players=roomData?.players||{},scorer=players[event.scorerUid],assist=players[event.assistUid],team=event.team||'blue';banner.className=`goal-banner show ${team}${event.ownGoal?' own-goal':''}`;const avatar=scorer&&avatarImageUrl(scorer);const face=avatar?`<img class="goal-avatar" src="${avatar}" alt="">`:scorer?.shield?shieldMarkup(scorer,'goal-avatar goal-crest'):'';const scorerName=event.ownGoal?`${scorer?.name||'Jogador'} · CONTRA`:(scorer?.name||'Gol!');banner.innerHTML=`<div class="goal-flash">${event.ownGoal?'GOL CONTRA!':'GOOOOL!'}</div><div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(scorerName)}</strong>${assist&&!event.ownGoal?`<small>ASSISTÊNCIA · ${escapeHtml(assist.name||'Jogador')}</small>`:''}</div></div>`;const tally=roomData.state?.score||[0,0];const scoreBadge=document.createElement('span');scoreBadge.className='goal-tally';scoreBadge.textContent=tally.join(' — ');banner.append(scoreBadge);clearTimeout(goalBannerTimer);goalBannerTimer=setTimeout(()=>banner.classList.remove('show'),2500)}
+function updateScoreboard([blue, red] = [0, 0]) {
+  document.querySelector('#scoreBlue').textContent = blue;
+  document.querySelector('#scoreRed').textContent = red;
+}
+
+function updateScoreIdentities() {
+  const players = Object.values(roomData.players || {}).filter(player => !player.spectator);
+  for (const [team, id] of [['blue', 'scoreBlueIdentity'], ['red', 'scoreRedIdentity']]) {
+    const target = document.getElementById(id);
+    const player = roomData.teamSize === 1 ? players.find(member => member.team === team) : null;
+    const label = teamLabel(team);
+    const crest = player?.shield ? shieldMarkup(player, 'score-crest') : '';
+    target.innerHTML = crest || label;
+    target.setAttribute('aria-label', player ? player.teamName || player.name || label : label);
+  }
+}
+
+function showGoalCard(event) {
+  seenGoalEventId = event.id;
+  const banner = document.querySelector('#goalBanner');
+  if (!banner) return;
+  const players = roomData?.players || {};
+  const scorer = players[event.scorerUid], assist = players[event.assistUid];
+  const team = event.team === 'red' ? 'red' : 'blue';
+  const avatar = scorer && avatarImageUrl(scorer);
+  const face = avatar ? `<img class="goal-avatar" src="${avatar}" alt="">`
+    : scorer?.shield ? shieldMarkup(scorer, 'goal-avatar goal-crest') : '';
+  const name = scorer?.name || teamLabel(team);
+  const tally = (roomData.state?.score || [0, 0]).join(' — ');
+  banner.className = `goal-banner ${team}`;
+  banner.innerHTML = `<div class="goal-flash">${event.ownGoal ? 'GOL CONTRA' : 'GOOOL!'}</div>
+    <div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(name)}</strong>
+    ${assist && !event.ownGoal ? `<small>Assistência · ${escapeHtml(assist.name || 'Jogador')}</small>` : ''}
+    </div><span class="goal-tally">${escapeHtml(tally)}</span></div>`;
+  clearTimeout(goalBannerTimer);
+  requestAnimationFrame(() => banner.classList.add('show'));
+  goalBannerTimer = setTimeout(() => banner.classList.remove('show'), 2500);
+}
+
 let frames = 0, fpsSince = 0, accumulator = 0, goalPause = 0;
 let latestTouch = null, lastInputSend = 0;
 let sprintHeld = false;
@@ -555,7 +593,7 @@ function tick(t) {
   paintKickoffAndAim(state, mine, mode);
   applyCamera(playing ? position : null, dt);
   document.querySelector('#clock').textContent = fmt(Math.ceil(state.clock ?? roomData.duration));
-  document.querySelector('#score').textContent = state.score.join(' — ');
+  updateScoreboard(state.score);
 }
 function writeState(values) {
   const state = Object.assign(roomData.state, values);
