@@ -3,6 +3,7 @@ import { newShootout, resolveShootout, makeShootoutView, paintShootout, paintAtt
 import { drawPitch, pitchBounds } from './pitch-render.js';
 import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection, canKick } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
+import { playMatchSound, setMatchAudio } from './match-audio.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithCustomToken, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import { getDatabase, ref, push, set, update, onValue, runTransaction, onDisconnect, remove, get } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
@@ -169,6 +170,9 @@ const matchInputs = new Map();
 const actionTimes = new Map();
 
 function closeMatchTransport() {
+  setMatchAudio(false);
+  countdownDisplay.textContent = '';
+  lastPostSound = -Infinity;
   releaseDirection();
   sprintHeld = false;
   sprintPointerId = null;
@@ -262,6 +266,10 @@ function receiveMatchMessage(sender, message) {
     return;
   }
   if (sender === roomData.hostUid && message.type === 'reaction') { showReaction(message.uid, message.emoji); return; }
+  if (!duelMode && sender === roomData.hostUid && message.type === 'post-hit') {
+    playMatchSound('post');
+    return;
+  }
   if (!duelMode && sender === roomData.hostUid && message.type === 'chat') {
     showChat(message.uid, message.text);
     return;
@@ -276,6 +284,7 @@ function receiveMatchMessage(sender, message) {
   receivedSequence = message.sequence;
   roomData.state = message.state;
   if (!duelMode && message.state.goalEvent?.id && message.state.goalEvent.id !== seenGoalEventId) {
+    playMatchSound('goal');
     showGoalCard(message.state.goalEvent);
   }
 }
@@ -354,6 +363,7 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid) {
     syncMyAppearance();
     if (next.status === 'playing') showGame();
     else {
+      setMatchAudio(false);
       cancelAnimationFrame(raf);
       raf = 0;
       document.querySelector('#game').style.display = 'none';
@@ -527,7 +537,7 @@ async function startMatch(pick) {
     },
   });
 }
-function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
+function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){setMatchAudio(true);last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
@@ -621,7 +631,7 @@ function showGoalCard(event) {
   goalBannerTimer = setTimeout(() => banner.classList.remove('show'), 2500);
 }
 
-let frames = 0, fpsSince = 0, accumulator = 0, goalPause = 0;
+let frames = 0, fpsSince = 0, accumulator = 0, goalPause = 0, lastPostSound = -Infinity;
 let latestTouch = null, lastInputSend = 0;
 let sprintHeld = false;
 
@@ -661,7 +671,10 @@ function tick(t) {
   const countingDown = state.countdown > 0;
   const count = countingDown ? String(Math.ceil(state.countdown)) : '';
   countdownDisplay.hidden = !countingDown;
-  if (countdownDisplay.textContent !== count) countdownDisplay.textContent = count;
+  if (countdownDisplay.textContent !== count) {
+    playMatchSound(count ? 'whistle' : 'kickoff');
+    countdownDisplay.textContent = count;
+  }
   if (playing && !countingDown) {
     const input = { x: axis.x, y: axis.y, sprint: sprintHeld };
     if (hostUid === me.uid) matchInputs.set(me.uid, { ...input, time: t });
@@ -689,6 +702,11 @@ function tick(t) {
         if (uid !== latestTouch?.uid) {
           latestTouch = { uid, assistUid: players[latestTouch?.uid]?.team === players[uid]?.team ? latestTouch.uid : null };
         }
+      }, () => {
+        if (t - lastPostSound < 120) return;
+        lastPostSound = t;
+        playMatchSound('post');
+        matchTransport?.broadcast({ type: 'post-hit' }, true);
       });
       if (team) {
         state.score[team === 'blue' ? 0 : 1]++;
@@ -747,6 +765,7 @@ function tick(t) {
 function writeState(values) {
   const state = Object.assign(roomData.state, values);
   if (values.goalEvent) {
+    playMatchSound('goal');
     showGoalCard(values.goalEvent);
   }
   matchTransport?.broadcast({ type: 'snapshot', sequence: ++matchSequence, state }, Boolean(values.goalEvent));

@@ -1398,3 +1398,38 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 #matchChat[open] + #spectatorChat { display: none; }
 .game:not(.is-shootout) .penalty-ball-picker { display: none; }
 .game.is-penalty :is(#matchMetrics,#matchChat,#matchSpectators,#matchCountdown) { display: none; }
+
+#soundToggle:not([hidden]) {
+  position: absolute;
+  z-index: 9;
+  top: calc(var(--hud-height) + 54px);
+  right: max(10px, env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #89aabf;
+  border-radius: 9px;
+  background: #0d263a;
+  color: #f0f7ff;
+}
+#soundToggle svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#soundToggle[aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  width: 23px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 1px #0d263a;
+  transform: rotate(-48deg);
+}
+#soundToggle:focus-visible { outline: 2px solid #ffe08d; outline-offset: 2px; }
+.game.is-penalty #soundToggle:not([hidden]) { display: none; }

@@ -168,7 +168,7 @@ function accelerate(body, input) {
   }
 }
 
-export function stepMatch(state, mode, inputs, actions, onTouch) {
+export function stepMatch(state, mode, inputs, actions, onTouch, onPostHit = () => {}) {
   const halfX = mode.width / 2, halfY = mode.height / 2, opening = mode.goal / 2;
   const { ball, positions } = state;
   const entries = Object.entries(positions);
@@ -236,7 +236,11 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
     if (state.kickoffTeam) {
       for (const [, body] of entries) restrictKickoff(body, mode, body.team === state.kickoffTeam);
     }
-    for (const post of posts) collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
+    for (const post of posts) {
+      const { vx, vy } = ball;
+      collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
+      if (vx !== ball.vx || vy !== ball.vy) onPostHit();
+    }
     if (state.goalSide) {
       const back = halfX + P.netDepth - P.ballRadius;
       const front = halfX + P.ballRadius;
