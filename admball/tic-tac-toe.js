@@ -39,7 +39,7 @@ export function paintTicTacToe(stage, state, team, pending) {
   const text = state.phase === 'finished' ? 'Fim de jogo'
     : team === state.turn ? 'Sua vez · ' + mark(team)
       : 'Vez de ' + mark(state.turn);
-  stage.querySelector('.tic-status').textContent = text;
+  stage.querySelector('.tic-status').textContent = state.board.some(Boolean) ? text : (state.first === 'blue' ? 'Azul' : 'Vermelho') + ' sorteado para começar com X · ' + text;
   for (const [index, button] of [...stage.querySelectorAll('button')].entries()) {
     const value = mark(state.board[index]);
     button.textContent = value;

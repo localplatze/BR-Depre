@@ -131,3 +131,55 @@
 .tic-board button[data-mark="O"] { color: #ffb8a7; }
 .tic-board button.winning { border-color: #f8d77e; background: #3b4260; }
 .tic-board button:not(:disabled):is(:hover,:focus-visible) { background: #2d5078; }
+
+.penalty-live {
+  background: #14334a url("./lobby-stadium.png") center 34% / cover no-repeat;
+}
+.penalty-live .penalty-player { width: clamp(28px, 10dvh, 70px); aspect-ratio: .74; }
+.penalty-live .penalty-keeper { top: 54%; width: clamp(30px, 12dvh, 81px); }
+.penalty-live .penalty-kicker b { display: block; padding-top: 21%; color: white; text-align: center; font-size: clamp(11px, 4dvh, 25px); }
+.penalty-live .penalty-keeper img:not([hidden]) {
+  position: absolute; width: 62%; height: 48%; object-fit: cover; object-position: center top;
+  top: -30%; left: 19%; border-radius: 50%; background: #46332b;
+}
+.penalty-fans { position: absolute; left: 6%; top: 14%; display: flex; gap: 8px; }
+.penalty-fans img { width: clamp(17px, 5dvh, 34px); aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 2px solid #f3d51b; background: #123049; }
+.penalty-input:not([hidden]) { position: absolute; z-index: 5; inset: 0; pointer-events: none; }
+.penalty-aim {
+  position: absolute; left: var(--aim-x, 50%); top: var(--aim-y, 36%);
+  width: 16px; aspect-ratio: 1; transform: translate(-50%, -50%);
+  border: 2px solid #ffe19b; border-radius: 50%; box-shadow: 0 0 5px #101827;
+}
+.penalty-stick {
+  position: absolute; left: max(5%, env(safe-area-inset-left)); bottom: 7%;
+  width: clamp(66px, 24dvh, 144px); aspect-ratio: 1; border-radius: 50%;
+  border: 2px solid #b3dcf99c; background: #0b213aaa;
+  display: grid; place-items: center; touch-action: none; pointer-events: auto;
+}
+.penalty-stick span { width: 37%; aspect-ratio: 1; border-radius: 50%; background: #a4caf5; box-shadow: 0 3px 10px #101d3c; }
+.penalty-charge {
+  position: absolute; right: max(5%, env(safe-area-inset-right)); bottom: 7%;
+  display: grid; gap: 6px; pointer-events: auto;
+}
+.penalty-charge meter { width: 100%; accent-color: #f9d469; }
+.penalty-charge button {
+  min-height: 47px; padding: 8px 14px; touch-action: none;
+  border: 1px solid #fff2bc; border-radius: 11px; background: #edba57;
+  color: #281e21; font-weight: 900; font-size: clamp(12px, 2vw, 17px);
+}
+.penalty-live.is-shot .penalty-ball { animation-duration: calc(.22s + var(--flight, .65s)); }
+.ball-picker {
+  position: absolute; z-index: 11; top: calc(var(--hud-height) + 7px); right: 60px;
+  display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px;
+  color: #eafbff; background: #0b2037d9; font-size: 11px;
+}
+.is-penalty .ball-picker { right: max(10px, env(safe-area-inset-right)); }
+.is-tic .ball-picker { display: none; }
+.ball-picker select { max-width: 88px; padding: 4px 2px; color: inherit; border: 0; background: #10243d; font: inherit; }
+[data-ball-model="aurora"] { --custom-ball: conic-gradient(from 35deg, #f3f9ff 0 11%, #6a47eb 12% 24%, #eaf2ff 25% 42%, #22c9bd 44% 63%, #f7fcff 65% 82%, #4554ef 84% 92%, #f3f9ff 94%); }
+[data-ball-model="velocity"] { --custom-ball: repeating-linear-gradient(145deg, #f0ff68 0 24%, #152d61 25% 33%, #f8fbff 34% 59%, #ef4e42 60% 66%, #f8fbff 67% 83%); }
+[data-ball-model="aurora"] .match-ball > svg,[data-ball-model="velocity"] .match-ball > svg { visibility: hidden; }
+[data-ball-model="aurora"] :is(.match-ball,.penalty-ball),[data-ball-model="velocity"] :is(.match-ball,.penalty-ball) {
+  border-radius: 50%;
+  background: radial-gradient(circle at 29% 22%, #ffffff70, transparent 43%, #08192f75), var(--custom-ball);
+}

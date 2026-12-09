@@ -1,5 +1,5 @@
 import { newTicTacToe, playCell, makeTicTacToeView, paintTicTacToe } from './tic-tac-toe.js';
-import { TARGETS, newShootout, resolveShootout, makeShootoutView, paintShootout, paintAttempts } from './shootout.js';
+import { newShootout, resolveShootout, makeShootoutView, paintShootout, paintAttempts } from './shootout.js';
 import { drawPitch, pitchBounds } from './pitch-render.js';
 import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
@@ -234,7 +234,7 @@ function receiveMatchMessage(sender, message) {
       return;
     }
     if (penaltyMode) {
-      if (message.type === 'penalty-pick') acceptPenaltyPick(player.team, message.round, message.zone);
+      if (message.type === 'penalty-pick') acceptPenaltyPick(player.team, message.round, message.choice);
       return;
     }
     if (message.type === 'input' && Number.isFinite(message.x) && Number.isFinite(message.y)
@@ -884,7 +884,7 @@ let directionTouch = null;
 gameSurface.addEventListener('pointerdown', event => {
   const player = roomData?.players?.[me?.uid];
   if (duelMode || event.button !== 0 || directionTouch || roomData?.status !== 'playing'
-      || !player || player.spectator || event.target.closest('header, button, .actions, [role="dialog"]')) return;
+      || !player || player.spectator || event.target.closest('header, button, select, label, .actions, [role="dialog"]')) return;
 
   const bounds = pad.parentElement.getBoundingClientRect();
   const radius = pad.offsetWidth / 2;
@@ -1017,11 +1017,12 @@ function syncDuelState(state) {
   matchTransport?.broadcast({ type: 'snapshot', sequence: ++matchSequence, state }, true);
 }
 
-function acceptPenaltyPick(team, round, zone) {
+function acceptPenaltyPick(team, round, choice) {
   const state = roomData?.state;
   if (!['blue', 'red'].includes(team) || state?.phase !== 'pick' || state.round !== round
-    || Date.now() >= state.until || !Number.isInteger(zone) || !TARGETS[zone] || penaltyChoices.has(team)) return false;
-  penaltyChoices.set(team, zone);
+    || Date.now() >= state.until || !choice || ![choice.x, choice.y, choice.power].every(Number.isFinite)
+    || Math.abs(choice.x) > 1 || Math.abs(choice.y) > 1 || choice.power < .16 || choice.power > 1 || penaltyChoices.has(team)) return false;
+  penaltyChoices.set(team, { x: choice.x, y: choice.y, power: choice.power });
   return true;
 }
 
@@ -1030,12 +1031,12 @@ function showPenaltyGame() {
   game.style.display = 'block';
   game.classList.add('is-penalty', 'is-shootout');
   root.style.display = 'none';
-  if (!penaltyStage) penaltyStage = makeShootoutView(game, zone => {
+  if (!penaltyStage) penaltyStage = makeShootoutView(game, choice => {
     const player = roomData?.players?.[me.uid], state = roomData?.state;
     if (!player || player.spectator || state?.phase !== 'pick' || selectedPenalty?.round === state.round) return;
-    const sent = roomData.hostUid === me.uid ? acceptPenaltyPick(player.team, state.round, zone)
-      : matchTransport?.send(roomData.hostUid, { type: 'penalty-pick', zone, round: state.round }, true);
-    if (sent) selectedPenalty = { round: state.round, zone };
+    const sent = roomData.hostUid === me.uid ? acceptPenaltyPick(player.team, state.round, choice)
+      : matchTransport?.send(roomData.hostUid, { type: 'penalty-pick', choice, round: state.round }, true);
+    if (sent) selectedPenalty = { round: state.round };
   });
   updateScoreIdentities();
   if (!raf) raf = requestAnimationFrame(penaltyFrame);
@@ -1055,7 +1056,7 @@ function penaltyFrame() {
   const player = players?.[me.uid];
   paintAttempts(state);
   paintShootout(penaltyStage, state, player && !player.spectator ? player.team : null,
-    selectedPenalty?.round === state.round ? selectedPenalty.zone : undefined);
+    selectedPenalty?.round === state.round, Object.values(players || {}).filter(p => !p.spectator), avatarImageUrl);
 }
 
 let pendingTic = null;
@@ -1104,3 +1105,16 @@ function ticFrame(time) {
   updateScoreboard(state.score);
   paintTicTacToe(penaltyStage,state,team,pending);
 }
+
+const ballModels = ['classic', 'aurora', 'velocity'];
+const modelSelect = document.querySelector('#ballModel');
+function applyBallModel(model) {
+  document.querySelector('#game').dataset.ballModel = ballModels.includes(model) ? model : 'classic';
+}
+try { modelSelect.value = localStorage.getItem('admball.ballModel') || 'classic'; } catch {}
+if (!ballModels.includes(modelSelect.value)) modelSelect.value = 'classic';
+applyBallModel(modelSelect.value);
+modelSelect.onchange = () => {
+  applyBallModel(modelSelect.value);
+  try { localStorage.setItem('admball.ballModel', modelSelect.value); } catch {}
+};
