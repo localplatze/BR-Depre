@@ -18,6 +18,34 @@ export const PHYSICS = {
 const P = PHYSICS;
 export function fieldMode(size) { return MODES[size] || MODES[1]; }
 
+export function canKick(state, uid, kind) {
+  const body = state.positions?.[uid];
+  const ball = state.ball;
+  return Boolean(body && ball && !state.goalSide && !state.countdown
+    && (!state.kickoffTeam || body.team === state.kickoffTeam)
+    && (kind !== 'power' || !(body.powerCooldown > 0))
+    && Math.hypot(ball.x - body.x, ball.y - body.y) <= P.reach);
+}
+
+function collideGoalNet(body, previous, halfX, opening) {
+  const radius = P.playerRadius;
+  const side = Math.sign(body.x);
+  const x = body.x * side;
+  const y = Math.abs(body.y);
+  const back = halfX + P.netDepth;
+  const wasInside = Math.abs(previous.y) <= opening - radius;
+  if (x > halfX && wasInside) {
+    wall(body, 'y', 'vy', -opening + radius, opening - radius, P.netBounce);
+    if (x > back - radius) {
+      body.x = side * (back - radius);
+      body.vx = -side * Math.abs(body.vx) * P.netBounce;
+    }
+  } else if (x > halfX && y < opening + radius) {
+    body.y = Math.sign(previous.y) * (opening + radius);
+    body.vy = Math.sign(previous.y) * Math.abs(body.vy) * P.netBounce;
+  }
+}
+
 export function kickoff(players, mode) {
   const positions = {};
   for (const team of ['blue', 'red']) {
@@ -155,10 +183,8 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
     accelerate(body, input);
     const action = actions.get(uid);
     if (action && --action.frames <= 0) actions.delete(uid);
-    if (!state.goalSide && action && (!state.kickoffTeam || body.team === state.kickoffTeam)
-        && (action.kind !== 'power' || body.powerCooldown === 0)) {
-      const distance = Math.hypot(ball.x - body.x, ball.y - body.y);
-      const direction = distance <= P.reach ? actionDirection(body, ball, input, action.kind) : null;
+    if (action && canKick(state, uid, action.kind)) {
+      const direction = actionDirection(body, ball, input, action.kind);
       if (direction) {
         const power = P[action.kind];
         const forward = ball.vx * direction.x + ball.vy * direction.y;
@@ -183,8 +209,14 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const slices = Math.max(2, Math.ceil(speed / 5));
   const goalBefore = state.goalSide;
+  const previous = entries.map(() => ({ y: 0 }));
   for (let step = 0; step < slices; step++) {
-    for (const [, body] of entries) { body.x += body.vx / slices; body.y += body.vy / slices; }
+    for (let i = 0; i < entries.length; i++) {
+      const body = entries[i][1];
+      previous[i].y = body.y;
+      body.x += body.vx / slices;
+      body.y += body.vy / slices;
+    }
     ball.x += ball.vx / slices;
     ball.y += ball.vy / slices;
     for (let i = 0; i < entries.length; i++) {
@@ -202,9 +234,7 @@ export function stepMatch(state, mode, inputs, actions, onTouch) {
       const limitX = halfX + P.margin - P.playerRadius, limitY = halfY + P.margin - P.playerRadius;
       wall(body, 'x', 'vx', -limitX, limitX, P.playerBounce);
       wall(body, 'y', 'vy', -limitY, limitY, P.playerBounce);
-      if (Math.abs(body.y) < opening + P.playerRadius) {
-        wall(body, 'x', 'vx', -halfX + P.playerRadius, halfX - P.playerRadius, P.playerBounce);
-      }
+      collideGoalNet(body, previous[i], halfX, opening);
     }
     for (const post of posts) collide(ball, post, P.ballRadius + P.postRadius, P.ballInvMass, 0, P.ballBounce);
     if (state.goalSide) {

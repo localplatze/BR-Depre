@@ -1,7 +1,7 @@
 import { newTicTacToe, playCell, makeTicTacToeView, paintTicTacToe } from './tic-tac-toe.js';
 import { newShootout, resolveShootout, makeShootoutView, paintShootout, paintAttempts } from './shootout.js';
 import { drawPitch, pitchBounds } from './pitch-render.js';
-import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection } from './physics.js';
+import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection, canKick } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithCustomToken, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -170,6 +170,11 @@ const actionTimes = new Map();
 
 function closeMatchTransport() {
   releaseDirection();
+  sprintHeld = false;
+  sprintPointerId = null;
+  clearTimeout(goalBannerTimer);
+  document.querySelector('#goalBanner')?.classList.remove('show');
+  seenGoalEventId = null;
   document.querySelector('#coinReveal')?.remove();
   penaltyStage?.remove();
   penaltyStage = null;
@@ -179,6 +184,7 @@ function closeMatchTransport() {
   document.querySelector('#reactionMenu')?.setAttribute('hidden', '');
   document.querySelector('#reactionToggle')?.setAttribute('aria-expanded', 'false');
   reactionTimes.clear();
+  resetChat();
   clearInterval(reconnectTimer);
   matchTransport?.close();
   matchTransport = null;
@@ -193,7 +199,7 @@ function closeMatchTransport() {
 
 function updateConnectionLabel() {
   const status = document.querySelector(roomData?.status === 'playing' ? '#gameRtcStatus' : '#matchConnection');
-  if (!status || !roomData) return;
+  if (!status || !roomData || roomData.status === 'finished') return;
   const hosting = roomData.hostUid === me.uid;
   const players = Object.values(roomData.players || {}).filter(player => player.uid !== me.uid && !player.spectator);
   const pending = hosting ? players.filter(player => !matchTransport?.ready(player.uid)) : [];
@@ -228,7 +234,13 @@ function receiveMatchMessage(sender, message) {
   if (!roomData || roomData.status !== 'playing' || !message) return;
   if (roomData.hostUid === me.uid) {
     const player = roomData.players?.[sender];
-    if (!player || player.spectator) return;
+    if (!player) return;
+    if (!duelMode && message.type === 'ping' && Number.isFinite(message.sentAt)) {
+      matchTransport?.send(sender, { type: 'pong', sentAt: message.sentAt });
+      return;
+    }
+    if (!duelMode && message.type === 'chat') { relayChat(sender, message.text); return; }
+    if (player.spectator) return;
     if (ticMode) {
       if (message.type === 'tic-pick') acceptTicPick(player.team, message.index, message.move);
       return;
@@ -243,13 +255,22 @@ function receiveMatchMessage(sender, message) {
       const length = Math.max(1, Math.hypot(message.x, message.y));
       matchInputs.set(sender, { x: message.x / length, y: message.y / length, sprint: message.sprint === true, time: performance.now() });
     }
-    if (message.type === 'action' && ['shot', 'pass', 'power'].includes(message.kind)) {
+    if (message.type === 'action' && ['shot', 'power'].includes(message.kind)) {
       queueAction(sender, message.kind);
     }
     if (message.type === 'reaction') sendReaction(sender, message.emoji);
     return;
   }
   if (sender === roomData.hostUid && message.type === 'reaction') { showReaction(message.uid, message.emoji); return; }
+  if (!duelMode && sender === roomData.hostUid && message.type === 'chat') {
+    showChat(message.uid, message.text);
+    return;
+  }
+  if (!duelMode && sender === roomData.hostUid && message.type === 'pong' && pingSentAt !== null && message.sentAt === pingSentAt) {
+    pingMetric.textContent = 'Ping ' + Math.round(performance.now() - pingSentAt) + ' ms';
+    pingSentAt = null;
+    return;
+  }
   if (sender !== roomData.hostUid || message.type !== 'snapshot'
       || !Number.isSafeInteger(message.sequence) || message.sequence <= receivedSequence) return;
   receivedSequence = message.sequence;
@@ -318,7 +339,12 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid) {
       closeMatchTransport();
       cancelAnimationFrame(raf);
       raf = 0;
-      showMatchResult(next);
+      if (duelMode) showMatchResult(next);
+      else {
+        document.querySelector('#game').style.display = 'none';
+        root.style.display = 'block';
+        showRoom();
+      }
       return;
     }
     else if (next.transport === 'webrtc') {
@@ -348,18 +374,23 @@ function showRoom(){
   root.classList.add('in-room');
   root.innerHTML=`<section class="room-lobby-screen" aria-label="Lobby da partida">
     <header class="lobby-topbar"><button id="back" class="lobby-back" aria-label="Voltar às salas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg><span>Salas</span></button><div class="lobby-brand"><span class="lobby-brand-mark">A</span><span><strong>ADMBall</strong><small>LOBBY DA PARTIDA</small></span></div><div class="lobby-live"><i></i>${waiting?'SALA ABERTA':'PARTIDA ENCERRADA'}</div></header>
-    <main class="lobby-content"><div class="lobby-heading"><div><p class="lobby-host">ANFITRIÃO · ${esc(hostName)}</p><h1>${roomData.status==='finished'?'Resultado da partida':'Escolha seu time'}</h1></div><div class="lobby-match-meta"><div><small>FORMATO</small><strong>${cap} × ${cap}</strong></div><div class="lobby-duration-meta"><small>DURAÇÃO</small>${ticMode?' <strong>Três em linha</strong>':penaltyMode?' <strong>5 cobranças</strong>':host&&waiting?`<select class="duration-select" id="roomDuration" aria-label="Duração da partida">${durationOptions.map(seconds=>`<option value="${seconds}" ${duration===seconds?'selected':''}>${seconds/60} min</option>`).join('')}</select>`:`<strong>${Math.ceil(duration/60)} min</strong>`}</div></div></div>
+    <main class="lobby-content"><div class="lobby-heading"><div><p class="lobby-host">ANFITRIÃO · ${esc(hostName)}</p><h1>${roomData.status==='finished'?'Resultado da partida':'Escolha seu time'}</h1>${waiting ? '' : finalScoreMarkup()}</div><div class="lobby-match-meta"><div><small>FORMATO</small><strong>${cap} × ${cap}</strong></div><div class="lobby-duration-meta"><small>DURAÇÃO</small>${ticMode?' <strong>Três em linha</strong>':penaltyMode?' <strong>5 cobranças</strong>':host&&waiting?`<select class="duration-select" id="roomDuration" aria-label="Duração da partida">${durationOptions.map(seconds=>`<option value="${seconds}" ${duration===seconds?'selected':''}>${seconds/60} min</option>`).join('')}</select>`:`<strong>${Math.ceil(duration/60)} min</strong>`}</div></div></div>
+      ${!duelMode && waiting ? matchOptions(host) : ''}
       <div class="battle-grid"><section class="team-panel team-blue-panel"><header><div><small>TIME</small><h2>Azul</h2></div><span class="team-count">${blue.length}<i>/ ${cap}</i></span></header><div class="player-slots">${teamSlots('blue')}</div>${teamAction('blue',blue)}</section>
       <div class="versus-mark" aria-label="contra"><span>VS</span></div>
       <section class="team-panel team-red-panel"><header><div><small>TIME</small><h2>Vermelho</h2></div><span class="team-count">${red.length}<i>/ ${cap}</i></span></header><div class="player-slots">${teamSlots('red')}</div>${teamAction('red',red)}</section></div>
-      <div class="lobby-spectators"><div class="spectator-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 2.8-6 6.5-6s6 2 6.5 6m2-10a3 3 0 0 0 0-5m1 9c2.4.8 3.7 2.6 4 5"/></svg><span><strong>Arquibancada</strong><small>${spectators.length?`${spectators.length} assistindo`:'Assista à partida ao vivo'}</small></span></div><div class="spectator-list">${spectators.slice(0,5).map(p=>`<span class="spectator-chip">${esc(p.name||'Jogador')}</span>`).join('')||'<span class="spectator-empty">Ainda sem espectadores</span>'}</div></div>
+      <div class="lobby-spectators"><div class="spectator-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 2.8-6 6.5-6s6 2 6.5 6m2-10a3 3 0 0 0 0-5m1 9c2.4.8 3.7 2.6 4 5"/></svg><span><strong>Arquibancada</strong><small>${spectators.length?`${spectators.length} assistindo`:'Assista à partida ao vivo'}</small></span></div><div class="spectator-list">${spectators.map(spectatorAvatar).join('')||'<span class="spectator-empty">Ainda sem espectadores</span>'}</div></div>
     </main>
-    <footer class="lobby-footer"><div class="lobby-ready-copy"><span class="ready-light ${ready?'ready':''}"></span><span><strong>${ready?'Os dois times estão em campo':'Falta alguém no time adversário'}</strong><small>${ready?'O anfitrião pode iniciar a partida':`${blue.length} no azul · ${red.length} no vermelho`}</small></span></div>${host&&waiting?`<button class="lobby-start" id="start" ${ready?'':'disabled'}><span>COMEÇAR PARTIDA</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>`:`<span class="host-wait">${waiting?'Aguardando o anfitrião iniciar':'Partida encerrada'}</span>`}</footer>
+    <footer class="lobby-footer"><div class="lobby-ready-copy"><span class="ready-light ${ready?'ready':''}"></span><span><strong>${!waiting?'Placar final':ready?'Os dois times estão em campo':'Falta alguém no time adversário'}</strong><small>${waiting&&ready?'O anfitrião pode iniciar a partida':`${blue.length} no azul · ${red.length} no vermelho`}</small></span></div>${host&&waiting?`<button class="lobby-start" id="start" ${ready?'':'disabled'}><span>COMEÇAR PARTIDA</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>`:`<span class="host-wait">${waiting?'Aguardando o anfitrião iniciar':'Partida encerrada'}</span>`}</footer>
   </section>`;
-  document.querySelector('#back').onclick=leaveRoom;
+  document.querySelector('#back').onclick = waiting ? leaveRoom : returnToRoomList;
   document.querySelectorAll('[data-switch-team]').forEach(button=>button.onclick=()=>switchTeam(button.dataset.switchTeam));
   document.querySelector('#roomDuration')?.addEventListener('change',event=>updateRoomDuration(Number(event.currentTarget.value),event.currentTarget));
-  document.querySelector('#start')?.addEventListener('click', duelMode ? () => startMatch().catch(error => alert(error.message)) : showCoinPicker);
+  root.querySelector('#ballModel')?.addEventListener('change', changeMatchOption);
+  root.querySelector('#coinPick')?.addEventListener('change', changeMatchOption);
+  root.querySelector('#start')?.addEventListener('click', () => {
+    startMatch(roomData.coinPick || 'Cara').catch(error => alert('Não foi possível iniciar a partida: ' + error.message));
+  });
   const status = document.createElement('small');
   status.id = 'matchConnection';
   status.setAttribute('role', 'status');
@@ -396,28 +427,62 @@ function coinImage(face) {
   return `<span class="coin-medal" aria-hidden="true"><svg viewBox="0 0 48 38">${coinArt[face]}</svg></span>`;
 }
 
-function showCoinPicker() {
-  if (document.querySelector('#matchCoin')) return;
-  const dialog = document.createElement('dialog');
-  dialog.id = 'matchCoin';
-  dialog.className = 'match-card dialog coin-picker';
-  dialog.setAttribute('aria-labelledby', 'matchCoinTitle');
-  dialog.innerHTML = `<h2 id="matchCoinTitle">Cara ou coroa?</h2>
-    <p>Escolha a face da moeda para o seu time disputar a saída.</p>
-    <form method="dialog" class="coin-options">
-      <button value="Cara">${coinImage('Cara')}Cara</button>
-      <button value="Coroa">${coinImage('Coroa')}Coroa</button>
-      <button class="secondary coin-back" value="cancel">Voltar</button>
-    </form>`;
-  dialog.addEventListener('close', () => {
-    const pick = dialog.returnValue;
-    dialog.remove();
-    if (pick === 'Cara' || pick === 'Coroa') {
-      startMatch(pick).catch(error => alert('Não foi possível iniciar a partida: ' + error.message));
-    }
-  }, { once: true });
-  document.body.append(dialog);
-  dialog.showModal();
+const ballModels = {
+  classic: 'Clássica', aurora: 'Aurora', velocity: 'Velocity',
+  branca: 'Branca', dourada: 'Dourada', amarela: 'Amarela', tricolor: 'Tricolor',
+};
+
+function selectedBall() {
+  return Object.hasOwn(ballModels, roomData.ballModel) ? roomData.ballModel : 'classic';
+}
+
+function matchOptions(host) {
+  const model = selectedBall();
+  const pick = roomData.coinPick === 'Coroa' ? 'Coroa' : 'Cara';
+  const ball = host
+    ? '<select id="ballModel">' + Object.entries(ballModels).map(([key, name]) =>
+        '<option value="' + key + '"' + (key === model ? ' selected' : '') + '>' + name + '</option>').join('') + '</select>'
+    : '<strong>' + ballModels[model] + '</strong>';
+  const coin = host
+    ? '<select id="coinPick"><option>Cara</option><option' + (pick === 'Coroa' ? ' selected' : '') + '>Coroa</option></select>'
+    : '<strong>' + pick + '</strong>';
+  return '<div class="room-match-options"><label><span>Bola</span><span class="ball-preview" data-ball-model="' + model
+    + '" aria-hidden="true"></span>' + ball + '</label><label><span>Cara ou coroa</span>' + coinImage(pick) + coin + '</label></div>';
+}
+
+async function changeMatchOption(event) {
+  const control = event.currentTarget;
+  const id = roomId;
+  control.disabled = true;
+  try {
+    await update(ref(db, 'admball/rooms/' + id), { [control.id]: control.value });
+  } catch (error) {
+    alert('Não foi possível salvar a opção: ' + error.message);
+    if (roomId === id && roomData?.status === 'waiting') showRoom();
+  } finally {
+    control.disabled = false;
+  }
+}
+
+function finalScoreMarkup() {
+  const [blue = 0, red = 0] = roomData.state?.score || [];
+  return '<p class="lobby-final-score">Azul ' + Number(blue) + ' × ' + Number(red) + ' Vermelho</p>';
+}
+
+function spectatorAvatar(player) {
+  const avatar = avatarImageUrl(player);
+  const name = esc(player.name || 'Jogador');
+  return avatar
+    ? '<img class="spectator-avatar" src="' + avatar + '" alt="' + name + '" title="' + name + '">'
+    : '<span class="spectator-avatar" role="img" aria-label="' + name + '" title="' + name + '">'
+        + esc((player.name || 'J').trim().slice(0, 1).toUpperCase()) + '</span>';
+}
+
+function paintSpectators() {
+  const spectators = Object.values(roomData.players || {}).filter(player => player.spectator);
+  const list = document.querySelector('#matchSpectators');
+  list.hidden = !spectators.length;
+  list.innerHTML = spectators.map(spectatorAvatar).join('');
 }
 
 async function startMatch(pick) {
@@ -458,11 +523,11 @@ async function startMatch(pick) {
     state: {
       positions: kickoff(roomData.players, fieldMode(roomData.teamSize)),
       ball: { x: 0, y: 0, vx: 0, vy: 0 },
-      score: [0, 0], coinFace, kickoffTeam, kickoffTime: 7, clock: roomData.duration,
+      score: [0, 0], coinFace, countdown: 3, kickoffTeam, kickoffTime: 7, clock: roomData.duration,
     },
   });
 }
-function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
+function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
@@ -475,7 +540,7 @@ function prepareGameScene(){
     aim.id = 'shotGuide';
     aim.hidden = true;
     aim.setAttribute('aria-hidden', 'true');
-    aim.innerHTML = '<i></i><i></i><i></i>';
+    aim.innerHTML = '<i></i>';
     scene.append(aim);
     pitch.append(scene);
   }
@@ -561,10 +626,11 @@ let latestTouch = null, lastInputSend = 0;
 let sprintHeld = false;
 
 function queueAction(uid, kind) {
+  if (Date.now() < roomData.startedAt || !canKick(roomData.state, uid, kind)) return;
   const now = performance.now();
   if (now - (actionTimes.get(uid) ?? -Infinity) < 130) return;
   actionTimes.set(uid, now);
-  liveActions.set(uid, { kind, frames: 21 });
+  liveActions.set(uid, { kind, frames: 1 });
 }
 
 function tick(t) {
@@ -576,13 +642,27 @@ function tick(t) {
   const mine = players[me.uid];
   const playing = mine && !mine.spectator;
   const mode = fieldMode(roomData.teamSize);
+  updatePing(t, hostUid);
   const tossing = paintCoinToss(state);
   if (tossing) {
+    kickButton.disabled = powerButton.disabled = true;
+    countdownDisplay.hidden = true;
     paintActors(players);
     applyCamera(null, dt);
     return;
   }
-  if (playing) {
+  if (hostUid === me.uid && state.countdown > 0) {
+    state.countdown = Math.max(0, state.countdown - dt);
+    if (t - lastWrite >= 50 || !state.countdown) {
+      lastWrite = t;
+      writeState({});
+    }
+  }
+  const countingDown = state.countdown > 0;
+  const count = countingDown ? String(Math.ceil(state.countdown)) : '';
+  countdownDisplay.hidden = !countingDown;
+  if (countdownDisplay.textContent !== count) countdownDisplay.textContent = count;
+  if (playing && !countingDown) {
     const input = { x: axis.x, y: axis.y, sprint: sprintHeld };
     if (hostUid === me.uid) matchInputs.set(me.uid, { ...input, time: t });
     else if (t - lastInputSend >= 33) {
@@ -590,7 +670,7 @@ function tick(t) {
       matchTransport?.send(hostUid, { type: 'input', sequence: ++movementSequence, ...input });
     }
   }
-  if (hostUid === me.uid) {
+  if (hostUid === me.uid && !countingDown) {
     for (const uid of Object.keys(state.positions)) if (!players[uid] || players[uid].spectator) delete state.positions[uid];
     for (const [uid, input] of matchInputs) if (t - input.time > 300) matchInputs.delete(uid);
     if (state.kickoffTeam) {
@@ -652,7 +732,9 @@ function tick(t) {
   const position = state.positions?.[me.uid];
   sprintButton.style.setProperty('--charge', (position?.stamina ?? 100) / 100);
   const recharge = position?.powerCooldown || 0;
-  powerButton.disabled = recharge > 0;
+  const connected = hostUid === me.uid || matchTransport?.ready(hostUid);
+  kickButton.disabled = !playing || !connected || !canKick(state, me.uid, 'shot');
+  powerButton.disabled = !playing || !connected || !canKick(state, me.uid, 'power');
   powerButton.style.setProperty('--charge', 1 - recharge / PHYSICS.powerRecharge);
   const powerTime = recharge > 0 ? Math.ceil(recharge) + 's' : '';
   if (powerButton.dataset.time !== powerTime) powerButton.dataset.time = powerTime;
@@ -717,23 +799,20 @@ function teamLabel(team) { return team === 'blue' ? 'Azul' : 'Vermelho'; }
 function paintKickoffAndAim(state, mine, mode) {
   const status = document.querySelector('#kickoffStatus');
   const aim = document.querySelector('#shotGuide');
-  const text = state.kickoffTeam
+  const text = state.kickoffTeam && !state.countdown
     ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam) + ' · ' + Math.ceil(state.kickoffTime ?? 7) + 's'
     : '';
   if (status.textContent !== text) status.textContent = text;
   aim.parentElement.dataset.kickoffDefender = state.kickoffTeam ? otherTeam(state.kickoffTeam) : '';
   const player = mine && !mine.spectator ? state.positions?.[me.uid] : null;
-  const ball = state.ball;
-  const distance = player ? Math.hypot(ball.x - player.x, ball.y - player.y) : Infinity;
-  const direction = player && distance <= 65 ? actionDirection(player, ball, axis, 'shot') : null;
-  aim.hidden = !direction || Boolean(state.goalSide)
-    || Boolean(state.kickoffTeam && mine?.team !== state.kickoffTeam);
+  aim.hidden = !player || !shotPreview || performance.now() >= shotPreview.until;
+  aim.dataset.team = mine?.team || '';
   if (aim.hidden) return;
+  const { x, y, angle } = shotPreview;
   const bounds = pitchBounds(mode);
-  aim.style.left = (0.5 + ball.x / bounds.width) * 100 + '%';
-  aim.style.top = (0.5 + ball.y / bounds.height) * 100 + '%';
-  aim.style.setProperty('--shot-angle', Math.atan2(direction.y, direction.x) + 'rad');
-  aim.classList.toggle('is-in-range', distance <= PHYSICS.reach);
+  aim.style.left = (0.5 + x / bounds.width) * 100 + '%';
+  aim.style.top = (0.5 + y / bounds.height) * 100 + '%';
+  aim.style.setProperty('--shot-angle', angle + 'rad');
 }
 
 function showMatchResult(match) {
@@ -749,17 +828,21 @@ function showMatchResult(match) {
     <p>${winner}</p><form method="dialog"><button class="primary">Voltar ao lobby</button></form>`;
   dialog.addEventListener('close', () => {
     dialog.remove();
-    stopRoom?.();
-    stopRoom = null;
-    roomId = roomData = null;
-    sprintHeld = false;
-    document.querySelector('#game').style.display = 'none';
-    root.classList.remove('in-room');
-    root.style.display = 'block';
-    render();
+    returnToRoomList();
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
+}
+
+function returnToRoomList() {
+  stopRoom?.();
+  stopRoom = null;
+  roomId = roomData = null;
+  sprintHeld = false;
+  document.querySelector('#game').style.display = 'none';
+  root.classList.remove('in-room');
+  root.style.display = 'block';
+  render();
 }
 
 function paintActors(players){
@@ -884,14 +967,9 @@ let directionTouch = null;
 gameSurface.addEventListener('pointerdown', event => {
   const player = roomData?.players?.[me?.uid];
   if (duelMode || event.button !== 0 || directionTouch || roomData?.status !== 'playing'
-      || !player || player.spectator || event.target.closest('header, button, select, label, .actions, [role="dialog"]')) return;
+      || !player || player.spectator || event.target.closest('header, button, select, label, #matchChat, [role="dialog"]')) return;
 
-  const bounds = pad.parentElement.getBoundingClientRect();
   const radius = pad.offsetWidth / 2;
-  const x = event.clientX - bounds.left;
-  const y = event.clientY - bounds.top;
-  pad.style.left = Math.max(radius, Math.min(bounds.width - radius, x)) + 'px';
-  pad.style.top = Math.max(radius, Math.min(bounds.height - radius, y)) + 'px';
   directionTouch = {
     pointerId: event.pointerId,
     x: event.clientX,
@@ -932,6 +1010,9 @@ document.addEventListener('visibilitychange', () => {
 });
 const sprintButton = document.querySelector('#sprint');
 const powerButton = document.querySelector('#power');
+const kickButton = document.querySelector('#kick');
+const countdownDisplay = document.querySelector('#matchCountdown');
+let shotPreview = null;
 let sprintPointerId = null;
 sprintButton.onpointerdown = event => {
   if (event.button !== 0 || sprintPointerId !== null) return;
@@ -951,10 +1032,16 @@ sprintButton.onkeydown = event => {
 sprintButton.onkeyup = sprintButton.onblur = () => { sprintHeld = false; };
 window.addEventListener('blur', () => { sprintHeld = false; releaseDirection(); });
 
-for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot'], ['power', 'power']]) {
+for (const [id, kind] of [['kick', 'shot'], ['power', 'power']]) {
   const button = document.getElementById(id);
   const act = () => {
-    if (roomData?.status !== 'playing' || Date.now() < roomData.startedAt || !roomData.state.positions?.[me.uid]) return;
+    if (button.disabled || roomData?.status !== 'playing' || Date.now() < roomData.startedAt
+        || !canKick(roomData.state, me.uid, kind)) return;
+    const { ball, positions } = roomData.state;
+    const direction = actionDirection(positions[me.uid], ball, axis, kind);
+    if (direction) {
+      shotPreview = { x: ball.x, y: ball.y, angle: Math.atan2(direction.y, direction.x), until: performance.now() + 240 };
+    }
     if (roomData.hostUid === me.uid) queueAction(me.uid, kind);
     else matchTransport?.send(roomData.hostUid, { type: 'action', kind }, true);
   };
@@ -962,7 +1049,7 @@ for (const [id, kind] of [['pass', 'pass'], ['kick', 'shot'], ['power', 'power']
   button.onclick = event => { if (event.detail === 0) act(); };
 }
 
-const reactions = ['👏', '🔥', '😮', '😂'];
+const reactions = ['👏', '🔥', '😮', '😂', '🙌', '⚽'];
 const reactionTimes = new Map();
 const reactionToggle = document.querySelector('#reactionToggle');
 const reactionMenu = document.querySelector('#reactionMenu');
@@ -974,7 +1061,7 @@ for (const emoji of reactions) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = emoji;
-  button.setAttribute('aria-label', ({'👏':'Aplausos','🔥':'Fogo','😮':'Surpresa','😂':'Risada'})[emoji]);
+  button.setAttribute('aria-label', ({'👏':'Aplausos','🔥':'Fogo','😮':'Surpresa','😂':'Risada','🙌':'Comemoração','⚽':'Futebol'})[emoji]);
   button.onclick = () => {
     reactionMenu.hidden = true;
     reactionToggle.setAttribute('aria-expanded', 'false');
@@ -1106,15 +1193,108 @@ function ticFrame(time) {
   paintTicTacToe(penaltyStage,state,team,pending);
 }
 
-const ballModels = ['classic', 'aurora', 'velocity'];
-const modelSelect = document.querySelector('#ballModel');
-function applyBallModel(model) {
-  document.querySelector('#game').dataset.ballModel = ballModels.includes(model) ? model : 'classic';
+const chatPanel = document.querySelector('#matchChat');
+const chatForm = document.querySelector('#chatForm');
+const chatText = document.querySelector('#chatText');
+const chatMessages = document.querySelector('#chatMessages');
+const chatStatus = document.querySelector('#chatStatus');
+const chatTimes = new Map();
+const pingMetric = document.querySelector('#matchPing');
+let pingSentAt = null, pingCheckedAt = -Infinity;
+
+if (penaltyMode) {
+  const picker = document.querySelector('#penaltyBallModel');
+  try { picker.value = localStorage.getItem('admball.ballModel') || 'classic'; } catch {}
+  picker.value ||= 'classic';
+  const setPenaltyBall = () => { gameSurface.dataset.ballModel = picker.value; };
+  setPenaltyBall();
+  picker.onchange = () => {
+    setPenaltyBall();
+    try { localStorage.setItem('admball.ballModel', picker.value); } catch {}
+  };
 }
-try { modelSelect.value = localStorage.getItem('admball.ballModel') || 'classic'; } catch {}
-if (!ballModels.includes(modelSelect.value)) modelSelect.value = 'classic';
-applyBallModel(modelSelect.value);
-modelSelect.onchange = () => {
-  applyBallModel(modelSelect.value);
-  try { localStorage.setItem('admball.ballModel', modelSelect.value); } catch {}
+
+function resetChat() {
+  chatTimes.clear();
+  chatMessages.replaceChildren();
+  chatForm.reset();
+  chatStatus.textContent = '';
+  chatPanel.open = false;
+  chatPanel.classList.remove('has-unread');
+  pingSentAt = null;
+  pingCheckedAt = -Infinity;
+  pingMetric.textContent = 'Ping —';
+  shotPreview = null;
+}
+
+function updatePing(now, hostUid) {
+  if (hostUid === me.uid) {
+    pingMetric.textContent = 'Ping 0 ms';
+    return;
+  }
+  if (!matchTransport?.ready(hostUid)) {
+    pingMetric.textContent = 'Ping —';
+    return;
+  }
+  if (now - pingCheckedAt < 2000) return;
+  if (pingSentAt !== null) pingMetric.textContent = 'Ping —';
+  pingCheckedAt = now;
+  pingSentAt = performance.now();
+  matchTransport.send(hostUid, { type: 'ping', sentAt: pingSentAt });
+}
+
+function chatMessage(text) {
+  return typeof text === 'string' ? text.trim().slice(0, 140) : '';
+}
+
+function showChat(uid, text) {
+  const player = roomData.players?.[uid];
+  const message = chatMessage(text);
+  if (!player || !message) return;
+  const row = document.createElement('li');
+  const name = document.createElement('strong');
+  name.textContent = player.name || 'Jogador';
+  row.append(name, ' ' + message);
+  chatMessages.append(row);
+  if (chatMessages.childElementCount > 30) chatMessages.firstElementChild.remove();
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  if (!chatPanel.open && uid !== me.uid) chatPanel.classList.add('has-unread');
+}
+
+function relayChat(uid, text) {
+  const message = chatMessage(text);
+  const now = performance.now();
+  if (!message || !roomData.players?.[uid] || now - (chatTimes.get(uid) ?? -Infinity) < 500) return;
+  chatTimes.set(uid, now);
+  showChat(uid, message);
+  matchTransport?.broadcast({ type: 'chat', uid, text: message }, true);
+}
+
+function sendChat(text) {
+  if (duelMode || roomData?.status !== 'playing' || !chatMessage(text)) return false;
+  if (roomData.hostUid === me.uid) relayChat(me.uid, text);
+  else if (!matchTransport?.send(roomData.hostUid, { type: 'chat', text }, true)) {
+    chatStatus.textContent = 'Aguardando conexão com o anfitrião.';
+    return false;
+  }
+  chatStatus.textContent = '';
+  return true;
+}
+
+chatForm.onsubmit = event => {
+  event.preventDefault();
+  if (sendChat(chatText.value)) chatText.value = '';
 };
+chatPanel.addEventListener('toggle', () => {
+  if (chatPanel.open) {
+    chatPanel.classList.remove('has-unread');
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+});
+for (const text of ['Boa jogada!', 'Quase!', 'Que defesa!', 'Bora!']) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = text;
+  button.onclick = () => sendChat(text);
+  document.querySelector('#quickChat').append(button);
+}

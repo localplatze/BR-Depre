@@ -35,10 +35,13 @@ export function drawPitch(svg, mode) {
   svg.innerHTML = `
     <defs>
       <linearGradient id="field-turf" x2="0" y2="1">
-        <stop stop-color="#2d9258"/><stop offset="1" stop-color="#1b6540"/>
+        <stop stop-color="#4a8740"/><stop offset="1" stop-color="#316636"/>
       </linearGradient>
       <pattern id="field-stripe" width="140" height="40" patternUnits="userSpaceOnUse">
-        <path d="M0 0h70v40H0z" fill="#f7ffd9" opacity=".07"/>
+        <path d="M0 0h70v40H0z" fill="#e9f9ba" opacity=".12"/>
+      </pattern>
+      <pattern id="field-grain" width="128" height="128" patternUnits="userSpaceOnUse">
+        <image href="/admball/turf-grain.png" width="128" height="128"/>
       </pattern>
       <pattern id="field-net" width="9" height="9" patternUnits="userSpaceOnUse">
         <path d="M0 4.5 4.5 0 9 4.5 4.5 9Z" stroke="#ecfff8" stroke-opacity=".58" fill="none"/>
@@ -54,6 +57,7 @@ export function drawPitch(svg, mode) {
     <rect x="${-bounds.width / 2}" y="${-bounds.height / 2}" width="${bounds.width}" height="${bounds.height}" fill="#174a38"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-turf)"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-stripe)"/>
+    <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-grain)"/>
     <g fill="none" stroke="#dbedce" stroke-width="2.6" opacity=".9">
       <path d="M${-x} ${-mouth}V${-y}H${x}V${-mouth} M${-x} ${mouth}V${y}H${x}V${mouth} M0 ${-y}V${y}"/>
       <circle r="${mode.circle}"/>
