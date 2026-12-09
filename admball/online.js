@@ -161,7 +161,7 @@ const actionTimes = new Map();
 function closeMatchTransport() {
   releaseDirection();
   document.querySelector('#coinReveal')?.remove();
-  document.querySelector('#matchReactions')?.replaceChildren();
+  document.querySelectorAll('.actor-reaction').forEach(node => node.remove());
   document.querySelector('#reactionMenu')?.setAttribute('hidden', '');
   document.querySelector('#reactionToggle')?.setAttribute('aria-expanded', 'false');
   reactionTimes.clear();
@@ -615,7 +615,7 @@ function paintKickoffAndAim(state, mine, mode) {
     ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam) + ' · ' + Math.ceil(state.kickoffTime ?? 7) + 's'
     : '';
   if (status.textContent !== text) status.textContent = text;
-  aim.parentElement.classList.toggle('kickoff-protected', Boolean(state.kickoffTeam));
+  aim.parentElement.dataset.kickoffDefender = state.kickoffTeam ? otherTeam(state.kickoffTeam) : '';
   const player = mine && !mine.spectator ? state.positions?.[me.uid] : null;
   const ball = state.ball;
   const distance = player ? Math.hypot(ball.x - player.x, ball.y - player.y) : Infinity;
@@ -869,11 +869,12 @@ function sendReaction(uid, emoji) {
 
 function showReaction(uid, emoji) {
   if (!reactions.includes(emoji) || !roomData.players?.[uid]) return;
+  const actor = actorNodes.get(uid);
+  if (!actor || actor.hidden) return;
+  actor.querySelector('.actor-reaction')?.remove();
   const node = document.createElement('span');
-  node.className = 'match-reaction';
-  node.textContent = emoji + ' ' + roomData.players[uid].name;
-  const target = document.querySelector('#matchReactions');
-  while (target.children.length >= 3) target.firstElementChild.remove();
-  target.append(node);
+  node.className = 'actor-reaction';
+  node.textContent = emoji;
+  actor.append(node);
   setTimeout(() => node.remove(), 2400);
 }
