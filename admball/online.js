@@ -459,7 +459,7 @@ function queueAction(uid, kind) {
   const now = performance.now();
   if (now - (actionTimes.get(uid) ?? -Infinity) < 130) return;
   actionTimes.set(uid, now);
-  liveActions.set(uid, { kind, frames: 12 });
+  liveActions.set(uid, { kind, frames: 17 });
 }
 
 function tick(t) {
@@ -548,6 +548,7 @@ function tick(t) {
   sprintButton.style.setProperty('--charge', (position?.stamina ?? 100) / 100);
   const recharge = position?.powerCooldown || 0;
   powerButton.disabled = recharge > 0;
+  powerButton.style.setProperty('--charge', 1 - recharge / PHYSICS.powerRecharge);
   const powerTime = recharge > 0 ? Math.ceil(recharge) + 's' : '';
   if (powerButton.dataset.time !== powerTime) powerButton.dataset.time = powerTime;
   paintActors(players);
@@ -666,13 +667,34 @@ function paintActors(players){
     el.className=`actor ${p.team==='blue'?'blue':'red'}${p.uid===me?.uid?' self':''}${el._avatarSrc?' avatar-actor':''}`;
     const q = roomData.state.positions?.[p.uid];
     el.hidden = !q;
-    if (q) placeEntity(el, q, bounds, PHYSICS.playerRadius);
+    if (q) {
+      placeEntity(el, q, bounds, PHYSICS.playerRadius);
+      updateActorEnergy(el, q);
+    }
   }
   for (const [uid, node] of actorNodes) {
     if (!active.has(uid)) { node.remove(); actorNodes.delete(uid); }
   }
   placeEntity(orb, roomData.state.ball, bounds, PHYSICS.ballRadius);
 }
+function updateActorEnergy(actor, position) {
+  let bars = actor.querySelector('.actor-energy');
+  if (!bars) {
+    bars = document.createElement('span');
+    bars.className = 'actor-energy';
+    bars.setAttribute('aria-hidden', 'true');
+    bars.innerHTML = '<i></i><i></i>';
+    actor.append(bars);
+  }
+  const stamina = Math.round(position.stamina ?? 100);
+  const power = Math.round(100 * (1 - (position.powerCooldown || 0) / PHYSICS.powerRecharge));
+  const value = stamina + ':' + power;
+  if (bars.dataset.levels === value) return;
+  bars.dataset.levels = value;
+  bars.style.setProperty('--stamina', stamina + '%');
+  bars.style.setProperty('--power', power + '%');
+}
+
 function placeEntity(element, position, bounds, radius) {
   element.style.left = (0.5 + position.x / bounds.width) * 100 + '%';
   element.style.top = (0.5 + position.y / bounds.height) * 100 + '%';

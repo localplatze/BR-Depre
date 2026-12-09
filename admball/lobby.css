@@ -1027,6 +1027,55 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 }
 .actor:has(.actor-reaction) { z-index: 5; }
 
+.game .actions {
+  --power-size: calc(var(--touch-size) * .72);
+  grid-template-columns: var(--power-size) repeat(4, calc(var(--touch-size) / 2));
+  grid-template-rows: repeat(2, calc(var(--touch-size) * .90));
+  column-gap: clamp(3px, .7vw, 7px);
+  row-gap: clamp(4px, 1dvh, 8px);
+  align-items: end;
+}
+.game .actions #pass { grid-area: 1 / 3 / 2 / 5; }
+.game .actions #kick { grid-area: 2 / 2 / 3 / 4; }
+.game .actions #sprint { grid-area: 2 / 4 / 3 / 6; }
+.game .actions #power {
+  grid-area: 2 / 1 / 3 / 2;
+  width: var(--power-size);
+  height: var(--power-size);
+  border-width: 2px;
+  font-size: clamp(9px, 2dvh, 14px);
+}
+.game .actions #power:disabled { opacity: .82; }
+.game .actions #power::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(#f4bcff calc(var(--charge, 1) * 1turn), #36124b 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+}
+.actor-energy {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  width: max(100%, 19px);
+  display: grid;
+  gap: 2px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.actor-energy i {
+  height: 3px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #89ef88 var(--stamina), #142d37 var(--stamina));
+  box-shadow: 0 0 0 1px #071929aa;
+}
+.actor-energy i + i {
+  background: linear-gradient(to right, #d58bff var(--power), #342044 var(--power));
+}
+.actor-reaction { bottom: calc(100% + 15px); }
+
 .shell:has(.browser-heading) {
   min-height: 100dvh;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))

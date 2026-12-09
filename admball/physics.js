@@ -11,7 +11,7 @@ export const PHYSICS = {
   acceleration: .12, maxSpeed: 3.2, playerDrag: .96, ballDrag: .99,
   playerBounce: .5, ballBounce: .85, netBounce: .22,
   sprintFactor: 1.45, drain: 35, recharge: 20, rechargeDelay: .8,
-  reach: 27, shot: 8.5, pass: 5.2, power: 12.5, powerRecharge: 15,
+  reach: 30, shot: 8.5, pass: 5.2, power: 12.5, powerRecharge: 15,
 };
 
 const P = PHYSICS;
