@@ -110,5 +110,22 @@ export function playMatchSound(kind) {
   } else if (kind === 'post') {
     tone(920, 700, .16, .12, 'triangle');
     tone(1720, 1630, .11, .05, 'sine');
+  } else if (kind === 'kick' || kind === 'save') {
+    tone(kind === 'kick' ? 142 : 215, 47, .16, .16, 'triangle');
+    tone(350, 98, .062, .04, 'triangle');
+  } else if (kind === 'net' && crowdBuffer) {
+    const now = audio.currentTime;
+    const rustle = audio.createBufferSource();
+    const filter = audio.createBiquadFilter();
+    const gain = audio.createGain();
+    rustle.buffer = crowdBuffer;
+    filter.type = 'highpass';
+    filter.frequency.value = 2100;
+    gain.gain.setValueAtTime(.38, now);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .35);
+    rustle.connect(filter).connect(gain).connect(master);
+    rustle.start(now);
+    rustle.stop(now + .35);
+    rustle.onended = () => gain.disconnect();
   }
 }

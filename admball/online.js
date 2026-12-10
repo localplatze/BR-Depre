@@ -1133,7 +1133,9 @@ function acceptPenaltyPick(team, round, choice) {
   if (!['blue', 'red'].includes(team) || state?.phase !== 'pick' || state.round !== round
     || Date.now() >= state.until || !choice || ![choice.x, choice.y, choice.power].every(Number.isFinite)
     || Math.abs(choice.x) > 1 || Math.abs(choice.y) > 1 || choice.power < .16 || choice.power > 1 || penaltyChoices.has(team)) return false;
-  penaltyChoices.set(team, { x: choice.x, y: choice.y, power: choice.power });
+  const spin = choice.spin ?? 0;
+  if (!Number.isFinite(spin) || Math.abs(spin) > 1) return false;
+  penaltyChoices.set(team, { x: choice.x, y: choice.y, power: choice.power, spin });
   return true;
 }
 
@@ -1150,7 +1152,10 @@ function showPenaltyGame() {
     if (sent) selectedPenalty = { round: state.round };
   });
   updateScoreIdentities();
-  if (!raf) raf = requestAnimationFrame(penaltyFrame);
+  if (!raf) {
+    setMatchAudio(true);
+    raf = requestAnimationFrame(penaltyFrame);
+  }
 }
 
 function penaltyFrame() {

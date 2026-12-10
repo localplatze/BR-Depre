@@ -138,7 +138,7 @@
 .penalty-live .penalty-player { width: clamp(28px, 10dvh, 70px); aspect-ratio: .74; }
 .penalty-live .penalty-keeper { top: 54%; width: clamp(30px, 12dvh, 81px); }
 .penalty-live .penalty-kicker b { display: block; padding-top: 21%; color: white; text-align: center; font-size: clamp(11px, 4dvh, 25px); }
-.penalty-live .penalty-keeper img:not([hidden]) {
+.penalty-live .penalty-player img:not([hidden]) {
   position: absolute; width: 62%; height: 48%; object-fit: cover; object-position: center top;
   top: -30%; left: 19%; border-radius: 50%; background: #46332b;
 }
@@ -176,6 +176,43 @@
 .is-penalty .ball-picker { right: max(10px, env(safe-area-inset-right)); }
 .is-tic .ball-picker { display: none; }
 .ball-picker select { max-width: 88px; padding: 4px 2px; color: inherit; border: 0; background: #10243d; font: inherit; }
+.game.is-shootout #soundToggle:not([hidden]) { display: grid; }
+.penalty-live .penalty-aim { width: var(--aim-size, 16px); }
+.penalty-spin:not([hidden]) { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.penalty-spin input { width: min(23vw, 112px); accent-color: #f9d469; touch-action: manipulation; }
+.penalty-live .penalty-player::after {
+  content: ""; position: absolute; z-index: -1; inset: auto -25% -8%; height: 16%;
+  transform: skew(-24deg); border-radius: 50%; background: #10231b88; filter: blur(2px);
+}
+.penalty-live .penalty-ball {
+  background: radial-gradient(circle at 25% 28%, #fff9, transparent 37%, #09251d90),
+    url("./penalty-ball.svg") center / 100% 100%;
+}
+.penalty-ball-shadow,.penalty-trail {
+  position: absolute; left: 50%; top: 87%; width: clamp(11px, 4vh, 24px);
+  transform: translate(-50%,-50%); border-radius: 50%; pointer-events: none;
+}
+.penalty-ball-shadow { aspect-ratio: 2.7; background: #0e261eaa; filter: blur(2px); }
+.penalty-trail { display: none; z-index: 1; aspect-ratio: 1; background: #ffedb451; filter: blur(3px); }
+.has-trail .penalty-trail { display: block; }
+.penalty-trail + .penalty-trail { opacity: .53; }
+.penalty-crowd .fan-blue { fill: #72a5d2; }
+.penalty-crowd .fan-red { fill: #e18086; }
+.penalty-crowd circle { animation: penalty-sway 2.1s ease-in-out infinite alternate; }
+.penalty-crowd .fan-row-1,.penalty-crowd .fan-row-3 { animation-delay: -.9s; }
+.penalty-flash { opacity: 0; animation: penalty-flash 14s linear infinite; }
+[data-pose="ready"] .penalty-kicker i { animation: penalty-breath 2s ease-in-out infinite; }
+[data-pose="run"] .penalty-kicker i { animation: penalty-arms .15s ease-in-out infinite alternate; }
+[data-pose="celebrate"] .penalty-kicker i { transform: translateY(-100%) rotate(-20deg); }
+[data-pose="miss"] .penalty-kicker i { transform: translateY(115%) rotate(12deg); }
+.penalty-kicker i { transition: transform .16s ease-out; }
+@keyframes penalty-sway { to { transform: translate(.17px,-.22px); } }
+@keyframes penalty-flash { 0%,94%,99%,100% { opacity: 0; } 96% { opacity: .85; } }
+@keyframes penalty-breath { 50% { transform: translateY(-12%); } }
+@keyframes penalty-arms { from { transform: rotate(-20deg); } to { transform: rotate(20deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .penalty-crowd circle,.penalty-flash,.penalty-live .penalty-kicker i { animation: none; transition: none; }
+}
 [data-ball-model="aurora"] { --custom-ball: conic-gradient(from 35deg, #f3f9ff 0 11%, #6a47eb 12% 24%, #eaf2ff 25% 42%, #22c9bd 44% 63%, #f7fcff 65% 82%, #4554ef 84% 92%, #f3f9ff 94%); }
 [data-ball-model="velocity"] { --custom-ball: repeating-linear-gradient(145deg, #f0ff68 0 24%, #152d61 25% 33%, #f8fbff 34% 59%, #ef4e42 60% 66%, #f8fbff 67% 83%); }
 [data-ball-model="aurora"] .match-ball > svg,[data-ball-model="velocity"] .match-ball > svg { visibility: hidden; }
