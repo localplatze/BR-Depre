@@ -75,7 +75,7 @@ async function restoreBrowserSession(user){
 }
 const gameUrl=location.href;
 const penaltyMode = /\/shootout(?:\.html)?\/?$/.test(location.pathname);
-const websitePenalty = penaltyMode && !isNativeWebView && window.self === window.top;
+const websitePenalty = penaltyMode && window.self === window.top;
 const ticMode = /\/jogo-da-velha\/?$/.test(location.pathname);
 const duelMode = penaltyMode || ticMode;
 const gameMode = ticMode ? 'tic-tac-toe' : penaltyMode ? 'shootout' : 'football';
@@ -182,7 +182,7 @@ if (penaltyMode) {
   };
   document.querySelector('#create').before(avatarButton);
 }
-if (websitePenalty) attachPenaltyChallenge(root, {
+if (penaltyMode && !roomId) attachPenaltyChallenge(root, {
   ready: connectionState === 'ready', player: me, esc, shieldMarkup,
   getIdToken: () => auth.currentUser?.getIdToken(),
 });
