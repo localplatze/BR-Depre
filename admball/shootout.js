@@ -85,10 +85,12 @@ export function makeShootoutView(parent, onPick) {
   const strength = now => Math.min(1, .16 + (now - charge.start) / 900);
   function paintAim() {
     knob.style.transform = `translate(${aim.x * 16}px,${aim.y * 16}px)`;
-    const target = aimPoint(aim);
+    const point = aimPoint(aim);
+    const target = stage.avatars?.aimProjection(point) ?? point;
     stage.style.setProperty('--aim-x', target.x + '%');
     stage.style.setProperty('--aim-y', target.y + '%');
   }
+  stage.repaintPenaltyAim = paintAim;
   function moveAim(event) {
     const rect = stick.getBoundingClientRect();
     aim = {
@@ -146,7 +148,10 @@ export function makeShootoutView(parent, onPick) {
   import('./avatar-3d/shootout-scene.js').then(async ({ attachShootoutScene }) => {
     if (!stage.isConnected) return;
     const avatars = await attachShootoutScene(stage);
-    if (stage.isConnected) stage.avatars = avatars;
+    if (stage.isConnected) {
+      stage.avatars = avatars;
+      paintAim();
+    }
   }).catch(() => {
     // Keep the original players if the 3D renderer cannot load.
   });

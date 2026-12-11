@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { goalFrame, clamp } from '../penalty-physics.js';
 import { createAvatar, loadBlenderAvatar } from './preview.js';
 
-const FIELD = 0;
 const BALL_RADIUS = .115;
 const START = { x: 50, y: 86 };
 const readyKeeper = { x: 50, y: 54 };
-const postColor = 0xe5f2ee;
+export const pitchDimensions = { goalWidth: 7.32, goalHeight: 2.44, penaltyDistance: 11, postRadius: .06 };
+const postColor = 0xf1f3ed;
 const mix = THREE.MathUtils.lerp;
+const goalSpan = goalFrame.bottom - goalFrame.top;
+const goalLateral = x => (x - 50) * pitchDimensions.goalWidth / (goalFrame.right - goalFrame.left);
+const goalHeight = y => (goalFrame.bottom - y) * pitchDimensions.goalHeight / goalSpan;
 
 function sample(path, progress) {
   const cursor = clamp(progress, 0, 1) * (path.length - 1);
@@ -49,15 +52,30 @@ export function shootoutReplayFrame(replay, time, runUp) {
 function makeStadium(scene) {
   const pitch = new THREE.Group();
   scene.add(pitch);
-  const grass = [0x326b43, 0x39784a].map(color => new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+  const turfCanvas = document.createElement('canvas');
+  turfCanvas.width = turfCanvas.height = 128;
+  const brush = turfCanvas.getContext('2d');
+  const pixels = brush.createImageData(128, 128);
+  let seed = 7741;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const grain = 194 + Math.floor(random() * 62);
+    pixels.data.set([grain, grain, grain, 255], i);
+  }
+  brush.putImageData(pixels, 0, 0);
+  const turfMap = new THREE.CanvasTexture(turfCanvas);
+  turfMap.colorSpace = THREE.SRGBColorSpace;
+  turfMap.wrapS = turfMap.wrapT = THREE.RepeatWrapping;
+  turfMap.repeat.set(64, 3);
+  const grass = [0x367643, 0x45864a].map(color => new THREE.MeshStandardMaterial({ map: turfMap, color, roughness: 1 }));
   const turf = new THREE.PlaneGeometry(180, 8);
   for (let i = 0; i < 15; i++) {
     const stripe = new THREE.Mesh(turf, grass[i % 2]);
     stripe.rotation.x = -Math.PI / 2;
-    stripe.position.z = 8 - 8 * i;
+    stripe.position.z = 16 - 8 * i;
     pitch.add(stripe);
   }
-  const white = new THREE.MeshStandardMaterial({ color: postColor, roughness: .38 });
+  const white = new THREE.MeshStandardMaterial({ color: postColor, metalness: .12, roughness: .32 });
   const spotMarker = new THREE.Mesh(new THREE.CircleGeometry(.09, 18), white);
   spotMarker.rotation.x = -Math.PI / 2;
   const lineGeometry = new THREE.BoxGeometry(1, .012, .065);
@@ -65,7 +83,7 @@ function makeStadium(scene) {
   const boxSides = [-1, 1].map(() => new THREE.Mesh(lineGeometry, white));
   const rails = new THREE.Group();
   scene.add(rails);
-  const railGeometry = new THREE.CylinderGeometry(1, 1, 1, 10);
+  const railGeometry = new THREE.CylinderGeometry(1, 1, 1, 18);
   const shafts = Array.from({ length: 8 }, () => {
     const mesh = new THREE.Mesh(railGeometry, white);
     rails.add(mesh);
@@ -73,7 +91,7 @@ function makeStadium(scene) {
   });
   const up = new THREE.Vector3(0, 1, 0);
   const netGeometry = new THREE.BufferGeometry();
-  const netMaterial = new THREE.LineBasicMaterial({ color: 0xe1f0ec, transparent: true, opacity: .5 });
+  const netMaterial = new THREE.LineBasicMaterial({ color: 0xe9ede0, transparent: true, opacity: .44 });
   const net = new THREE.LineSegments(netGeometry, netMaterial);
   net.frustumCulled = false;
   rails.add(net);
@@ -107,40 +125,80 @@ function makeStadium(scene) {
   return {
     fit(corners, spot) {
       const [bl, br, tl, tr] = corners;
-      const back = point => point.clone().add(new THREE.Vector3(0, 0, -1.8));
+      const back = point => point.clone().add(new THREE.Vector3(0, 0, point.y > 1 ? -1.01 : -1.8));
       const [backBL, backBR, backTL, backTR] = corners.map(back);
       const segments = [[bl, tl], [br, tr], [tl, tr], [backBL, backTL], [backBR, backTR], [backTL, backTR], [tl, backTL], [tr, backTR]];
       segments.forEach(([a, b], i) => {
         const vector = b.clone().sub(a);
         shafts[i].position.copy(a).lerp(b, .5);
         shafts[i].quaternion.setFromUnitVectors(up, vector.clone().normalize());
-        shafts[i].scale.set(i < 3 ? .06 : .025, vector.length(), i < 3 ? .06 : .025);
+        const radius = i < 3 ? pitchDimensions.postRadius : .022;
+        shafts[i].scale.set(radius, vector.length(), radius);
       });
       meshPoints = [];
-      panel(backTL, backTR, backBR, backBL, 24, 13);
-      panel(tl, backTL, backBL, bl, 6, 13);
-      panel(backTR, tr, br, backBR, 6, 13);
-      panel(tl, tr, backTR, backTL, 24, 6);
+      panel(backTL, backTR, backBR, backBL, 32, 13);
+      panel(tl, backTL, backBL, bl, 8, 13);
+      panel(backTR, tr, br, backBR, 8, 13);
+      panel(tl, tr, backTR, backTL, 32, 6);
       positions = new THREE.BufferAttribute(new Float32Array(meshPoints.length * 3), 3);
       netGeometry.setAttribute('position', positions);
       netMoving = true;
       meshWave();
       if (!spotMarker.parent) pitch.add(spotMarker);
       spotMarker.position.set(spot.x, .013, spot.z);
-      const half = Math.abs(br.x - bl.x) * .68;
+      const half = pitchDimensions.goalWidth / 2 + 5.5;
       areaMark.scale.set(half * 2, 1, 1);
-      areaMark.position.z = bl.z + 2.5;
+      areaMark.position.set(0, .006, 5.5);
       if (!areaMark.parent) pitch.add(areaMark);
       boxSides.forEach((side, index) => {
         side.rotation.y = Math.PI / 2;
-        side.scale.x = 2.5;
-        side.position.set(index === 0 ? -half : half, .006, bl.z + 1.25);
+        side.scale.x = 5.5;
+        side.position.set(index === 0 ? -half : half, .006, 2.75);
         if (!side.parent) pitch.add(side);
       });
     },
     meshWave,
   };
 
+}
+
+function makeStands(scene) {
+  const rows = 9, seats = 110;
+  const shirt = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), rows * seats);
+  const heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), rows * seats);
+  const colors = [0x416d9f, 0xc15447, 0xe2cfb2, 0x667774, 0x232c3c, 0xd2a750];
+  const skin = [0x6f4831, 0xa66c4c, 0xd99b75, 0x4c342b, 0xe6bba1];
+  const dummy = new THREE.Object3D();
+  const shade = new THREE.Color();
+  const steps = new THREE.BoxGeometry(68, .22, .78);
+  const concrete = new THREE.MeshLambertMaterial({ color: 0x384556 });
+  for (let row = 0; row < rows; row++) {
+    const y = .63 + row * .32;
+    const z = -7.2 - row * .73;
+    const terrace = new THREE.Mesh(steps, concrete);
+    terrace.position.set(0, y - .17, z);
+    scene.add(terrace);
+    for (let column = 0; column < seats; column++) {
+      const i = row * seats + column;
+      const variation = (Math.imul(i + 83, 2654435761) >>> 0) / 4294967296;
+      dummy.position.set((column - (seats - 1) / 2) * .58 + (row % 2) * .27, y + variation * .23, z);
+      dummy.scale.set(.23, .32, .18);
+      dummy.updateMatrix();
+      shirt.setMatrixAt(i, dummy.matrix);
+      shirt.setColorAt(i, shade.setHex(colors[Math.floor(variation * colors.length)]));
+      dummy.position.y += .35;
+      dummy.scale.set(.12, .15, .12);
+      dummy.updateMatrix();
+      heads.setMatrixAt(i, dummy.matrix);
+      heads.setColorAt(i, shade.setHex(skin[(column + row * 3) % skin.length]));
+    }
+  }
+  const barrier = new THREE.Mesh(new THREE.BoxGeometry(68, .64, .25),
+    new THREE.MeshStandardMaterial({ color: 0x243b52, roughness: .68 }));
+  barrier.position.set(0, .33, -6.4);
+  scene.add(barrier, shirt, heads);
 }
 
 function makeBall(scene) {
@@ -181,9 +239,9 @@ export async function attachShootoutScene(stage) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setClearColor(0, 0);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(37, 1, .1, 180);
-  camera.position.set(0, 3.2, 9);
-  camera.lookAt(0, 1.8, -4);
+  const camera = new THREE.PerspectiveCamera(32, 1, .1, 180);
+  camera.position.set(0, 2.35, 18.8);
+  camera.lookAt(0, .19, 0);
   camera.updateMatrixWorld();
   scene.add(new THREE.HemisphereLight(0xf3f8ff, 0x789e63, 1.55));
   const key = new THREE.DirectionalLight(0xffedcb, 2.0);
@@ -193,6 +251,7 @@ export async function attachShootoutScene(stage) {
   rim.position.set(4, 5, -11);
   scene.add(rim);
   const stadium = makeStadium(scene);
+  makeStands(scene);
   const { ball, shell, dark } = makeBall(scene);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(.24, 20),
     new THREE.MeshBasicMaterial({ color: 0x0b2415, transparent: true, opacity: .36, depthWrite: false }));
@@ -203,24 +262,23 @@ export async function attachShootoutScene(stage) {
   const contactPoint = new THREE.Vector3();
   const handPoint = new THREE.Vector3();
   const bootPoint = new THREE.Vector3();
-  let start;
-  let goalDepth;
+  const start = new THREE.Vector3(0, BALL_RADIUS, pitchDimensions.penaltyDistance);
+  const groundDisc = new THREE.CircleGeometry(1, 24);
+  const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x0d2b18, transparent: true, opacity: .27, depthWrite: false });
+  const shadows = ['kicker', 'keeper'].map(() => {
+    const decal = new THREE.Mesh(groundDisc, shadowMaterial);
+    decal.rotation.x = -Math.PI / 2;
+    decal.scale.set(.43, .28, 1);
+    scene.add(decal);
+    return decal;
+  });
   let frame;
   let ballStyle;
 
-  function ray(point) {
-    return new THREE.Vector3(point.x / 50 - 1, 1 - point.y / 50, .5)
-      .unproject(camera).sub(camera.position);
-  }
-
-  function atDepth(point, z) {
-    const vector = ray(point);
-    return vector.multiplyScalar((z - camera.position.z) / vector.z).add(camera.position);
-  }
-
-  function ground(point, height = FIELD) {
-    const vector = ray(point);
-    return vector.multiplyScalar((height - camera.position.y) / vector.y).add(camera.position);
+  function aimProjection(point) {
+    if (disposed) return null;
+    const projection = new THREE.Vector3(goalLateral(point.x), goalHeight(point.y), 0).project(camera);
+    return { x: (projection.x + 1) * 50, y: (1 - projection.y) * 50 };
   }
 
   function pose(actor, name, seconds) {
@@ -238,21 +296,23 @@ export async function attachShootoutScene(stage) {
 
   function update(role, player, team) {
     const config = player?.avatarConfig;
+    const number = config?.jerseyNumber || player?.number || (role === 'keeper' ? '1' : '9');
     const previous = actors.get(role);
-    if (previous && previous.team === team && previous.config === config) return;
-    const signature = JSON.stringify([team, config]);
+    if (previous && previous.team === team && previous.config === config && previous.number === number) return;
+    const signature = JSON.stringify([team, config, number]);
     if (previous?.signature === signature) {
       previous.config = config;
       return;
     }
     if (previous) remove(previous);
     const colors = { JERSEY: team === 'red' ? '#B63440' : '#126AC2', TRIM: '#E8F3FC', ...config?.colors };
-    const avatar = createAvatar({ ...config, parts: config?.parts ?? [], colors }, asset);
+    const avatar = createAvatar({ ...config, parts: config?.parts ?? [], colors, jerseyNumber: number }, asset, role);
     avatar.root.rotation.y = role === 'kicker' ? Math.PI : 0;
+    avatar.root.scale.setScalar(role === 'keeper' ? 1.04 : .98);
     scene.add(avatar.root);
     const mixer = new THREE.AnimationMixer(avatar.root);
     const actions = Object.fromEntries(Object.entries(asset.clips).map(([name, clip]) => [name, mixer.clipAction(clip)]));
-    const actor = { ...avatar, mixer, actions, team, config, signature };
+    const actor = { ...avatar, mixer, actions, team, config, signature, number };
     actors.set(role, actor);
     if (role === 'kicker') {
       pose(actor, 'Kick', .30);
@@ -270,7 +330,7 @@ export async function attachShootoutScene(stage) {
   }
 
   function draw() {
-    if (!start || disposed) return;
+    if (disposed) return;
     const style = stage.closest('.game')?.dataset.ballModel ?? 'classic';
     if (style !== ballStyle) {
       ballStyle = style;
@@ -286,23 +346,29 @@ export async function attachShootoutScene(stage) {
     const kickProgress = moving ? clamp(time / runUp, 0, 1) : 0;
     if (kicker) {
       pose(kicker, 'Kick', moving ? motion.kickTime : 0);
-      const step = start.clone().add(new THREE.Vector3(-.68, -BALL_RADIUS, .74));
+      const step = start.clone().add(new THREE.Vector3(-.96, -BALL_RADIUS, 1.22));
       const strike = start.clone().add(kicker.strikeOffset);
       strike.y = clamp(strike.y, 0, .24);
-      kicker.root.position.copy(step).lerp(strike, kickProgress);
+      const approach = kickProgress * kickProgress * (3 - 2 * kickProgress);
+      kicker.root.position.copy(step).lerp(strike, approach);
+      kicker.root.position.y += Math.sin(kickProgress * Math.PI * 2) ** 2 * .055;
+      kicker.root.rotation.y = Math.PI + .35 * (1 - approach);
     }
     const keeperClip = direction < 0 ? 'DiveLeft' : 'DiveRight';
     if (keeper) {
       pose(keeper, keeperClip, moving ? motion.diveTime : 0);
       const point = motion?.keeper ?? readyKeeper;
-      keeper.root.position.copy(atDepth({ x: point.x, y: goalFrame.bottom }, goalDepth + .6));
-      keeper.root.position.y = Math.max(0, (54 - point.y) * .057);
+      const lift = Math.max(0, goalHeight(point.y) - goalHeight(readyKeeper.y));
+      keeper.root.position.set(goalLateral(point.x), lift, .38);
       keeper.root.rotation.z = moving ? direction * -Math.sin(motion.diveTime / .6 * Math.PI) * .87 : 0;
     }
-    const bounce = motion ? motion.rebound * (replay.outcome === 'goal' ? -.85 : .68) : 0;
-    const depth = motion ? mix(start.z, goalDepth, motion.depth) + bounce : start.z;
-    ball.position.copy(motion ? atDepth(motion.ball, depth) : start);
-    ball.position.y = Math.max(BALL_RADIUS, ball.position.y);
+    if (motion) {
+      const reboundDepth = replay.outcome === 'goal' ? -.85 : .68;
+      const baseline = mix(START.y, goalFrame.bottom, motion.depth);
+      const height = (baseline - motion.ball.y) * pitchDimensions.goalHeight / goalSpan;
+      ball.position.set(goalLateral(motion.ball.x), Math.max(BALL_RADIUS, height + BALL_RADIUS * (1 - motion.depth)),
+        mix(start.z, 0, motion.depth) + motion.rebound * reboundDepth);
+    } else ball.position.copy(start);
     if (moving && replay.save && keeper) {
       const delta = motion.elapsed - motion.contact;
       const glove = direction < 0 ? keeper.joints.handL : keeper.joints.handR;
@@ -318,6 +384,10 @@ export async function attachShootoutScene(stage) {
     ball.rotation.set(moving ? motion.elapsed * -.012 : 0, moving ? motion.elapsed * .005 : 0, 0);
     shadow.position.set(ball.position.x, .018, ball.position.z);
     shadow.material.opacity = .38 / (1 + Math.max(0, ball.position.y) * .8);
+    [kicker, keeper].forEach((actor, index) => {
+      shadows[index].visible = Boolean(actor);
+      if (actor) shadows[index].position.set(actor.root.position.x, .022, actor.root.position.z);
+    });
     if (moving && replay.outcome === 'goal' && motion.rebound === 1) {
       stadium.meshWave(ball.position, Math.max(0, (motion.elapsed - motion.contact - 180) / 1000));
     } else stadium.meshWave();
@@ -331,11 +401,7 @@ export async function attachShootoutScene(stage) {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height, false);
-    start = ground(START, BALL_RADIUS);
-    const { left, right, top, bottom } = goalFrame;
-    goalDepth = ground({ x: 50, y: bottom }).z;
-    stadium.fit([{ x: left, y: bottom }, { x: right, y: bottom },
-      { x: left, y: top }, { x: right, y: top }].map(point => atDepth(point, goalDepth)), start);
+    stage.repaintPenaltyAim?.();
     draw();
   }
 
@@ -353,16 +419,24 @@ export async function attachShootoutScene(stage) {
     const resources = new Set();
     scene.traverse(node => {
       if (node.geometry) resources.add(node.geometry);
-      if (node.material) resources.add(node.material);
+      if (node.material) {
+        resources.add(node.material);
+        if (node.material.map) resources.add(node.material.map);
+      }
     });
     resources.forEach(resource => resource.dispose());
     renderer.dispose();
     if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
     canvas.remove();
     stage.classList.remove('has-shootout-3d');
+    stage.repaintPenaltyAim?.();
   }
   canvas.addEventListener('webglcontextlost', dispose, { once: true });
   try {
+    const half = pitchDimensions.goalWidth / 2 + pitchDimensions.postRadius;
+    const top = pitchDimensions.goalHeight + pitchDimensions.postRadius;
+    stadium.fit([[-half, 0], [half, 0], [-half, top], [half, top]]
+      .map(([x, y]) => new THREE.Vector3(x, y, 0)), start);
     fit();
     observer.observe(stage);
     ballPicker?.addEventListener('change', refresh);
@@ -372,6 +446,7 @@ export async function attachShootoutScene(stage) {
     throw error;
   }
   return {
+    aimProjection,
     update(role, player, team) { if (!disposed) update(role, player, team); },
     rest() { if (!disposed) { frame = undefined; draw(); } },
     replay(time, runUp, replay) {
