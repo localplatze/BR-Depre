@@ -1,5 +1,7 @@
 import { newTicTacToe, playCell, makeTicTacToeView, paintTicTacToe } from './tic-tac-toe.js';
 import { newShootout, resolveShootout, makeShootoutView, paintShootout, paintAttempts } from './shootout.js';
+import { showAvatarPreview } from './avatar-3d/dialog.js';
+import { paintTournamentScreen } from './tournament-view.js';
 import { drawPitch, pitchBounds } from './pitch-render.js';
 import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection, canKick } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
@@ -58,7 +60,7 @@ function clearIdentityWait(){clearTimeout(identityRetryTimer);clearTimeout(ident
 function requestAppIdentity(){if(!isNativeWebView||me||browserLoginChosen)return;identityAttempts+=1;authDiagnostic('identity_request_sent',{attempt:identityAttempts,native:true});try{window.ReactNativeWebView.postMessage(JSON.stringify({type:'ADMBALL_REQUEST_IDENTITY'}))}catch(error){authDiagnostic('identity_request_post_failed',{errorCode:error?.name||'unknown'})}if(identityAttempts<4){identityRetryTimer=setTimeout(requestAppIdentity,1400)}else{identityTimeoutTimer=setTimeout(()=>{if(!me&&!browserLoginChosen){authDiagnostic('identity_wait_timeout',{attempt:identityAttempts});nativeIdentityTimedOut=true;root.dataset.error='O app não respondeu com sua sessão. Tente reabrir o jogo ou entre com email e senha.';render()}},1800)}}
 const receiveIdentity=async e=>{let d=e.data;try{if(typeof d==='string')d=JSON.parse(d)}catch{return}if(d?.type==='ADMBALL_APP_IDENTITY_ERROR'&&!browserLoginChosen){authDiagnostic('app_identity_error',{errorCode:d.code||'unknown'});clearIdentityWait();nativeIdentityTimedOut=true;root.dataset.error='O app não conseguiu enviar sua sessão. Tente reabrir o jogo ou entre com email e senha.';render();return}if(d?.type==='ADMBALL_APP_IDENTITY'&&!browserLoginChosen){authDiagnostic('app_identity_received',{hasToken:Boolean(d.idToken),playerPresent:Boolean(d.player?.uid)});clearIdentityWait();if(d.idToken){identify(d.player);await login(d.idToken)}else if(auth.currentUser?.uid===d.player?.uid){authDiagnostic('web_session_reused',{authenticated:true});await restoreBrowserSession(auth.currentUser)}else{authDiagnostic('app_identity_missing_token',{hasToken:false,playerPresent:Boolean(d.player?.uid)});identify(d.player);nativeIdentityTimedOut=true;connectionState='error';root.dataset.error='O app não enviou uma sessão válida. Você pode entrar com email e senha.';render()}}};window.addEventListener('message',receiveIdentity);document.addEventListener('message',receiveIdentity);
 async function login(token){if(loginPromise){authDiagnostic('web_login_coalesced');return loginPromise}if(auth.currentUser?.uid===me?.uid){authDiagnostic('web_session_reused',{authenticated:true});if(connectionState!=='ready')subscribeRooms();return}authDiagnostic('custom_token_exchange_started',{hasToken:Boolean(token)});const pending=(async()=>{connectionState='connecting';render();const response=await fetch('/api/admball-token',{method:'POST',headers:{Authorization:`Bearer ${token}`}});const payload=await response.json().catch(()=>({}));authDiagnostic('custom_token_exchange_response',{status:response.status,apiError:payload.error||'none',hasCustomToken:Boolean(payload.customToken)});if(!response.ok){const messages={missing_token:'O app não enviou a sessão. Feche e abra o jogo novamente.',unauthorized:'O servidor não recebeu a sessão do app. Tente reabrir o jogo.',token_expired:'Sua sessão expirou. Saia e entre novamente no app.',invalid_token:'A sessão do app é inválida. Saia e entre novamente no app.',auth_unavailable:'O serviço de autenticação está indisponível. Tente novamente em instantes.',token_service_unavailable:'O servidor não conseguiu preparar o acesso ao jogo.'};const error=new Error(messages[payload.error]||`O servidor recusou o acesso (${response.status}).`);error.code=payload.error||`http_${response.status}`;throw error}if(!payload.customToken){const error=new Error('O servidor não retornou o token de acesso ao jogo.');error.code='custom_token_missing';throw error}await signInWithCustomToken(auth,payload.customToken);authDiagnostic('web_firebase_signin_success',{authenticated:true});subscribeRooms()})();loginPromise=pending;try{await pending}catch(error){authDiagnostic('web_login_failed',{errorCode:error?.code||'unknown',errorType:error?.name||'Error'});connectionState='error';root.dataset.error='Não foi possível autenticar no jogo. '+error.message;render()}finally{loginPromise=null}}
-async function subscribeRooms(){if(stopRooms)stopRooms();const uid=me?.uid;authDiagnostic('rooms_subscription_started',{authenticated:Boolean(auth.currentUser),hasRoomId:Boolean(roomId)});try{if(uid){const adminSnapshot=await get(ref(db,`users/${uid}/isAdmin`));if(me?.uid===uid)me.isAdmin=adminSnapshot.val()===true}}catch{if(me?.uid===uid)me.isAdmin=false}if(me?.uid!==uid)return;stopRooms=onValue(ref(db,'admball/rooms'),s=>{rooms=s.val()||{};connectionState='ready';root.dataset.error='';authDiagnostic('rooms_subscription_ready',{roomCount:Object.keys(rooms).length,authenticated:Boolean(auth.currentUser)});if(!roomId)render()},error=>{authDiagnostic('rooms_subscription_failed',{errorCode:error?.code||'unknown',authenticated:Boolean(auth.currentUser)});connectionState='error';root.dataset.error='Não foi possível carregar as salas. Verifique sua conexão e as regras do Firebase. '+error.message;if(!roomId)render()})}
+async function subscribeRooms(){if(stopRooms)stopRooms();const uid=me?.uid;authDiagnostic('rooms_subscription_started',{authenticated:Boolean(auth.currentUser),hasRoomId:Boolean(roomId)});try{if(uid){const adminSnapshot=await get(ref(db,`users/${uid}/isAdmin`));if(me?.uid===uid)me.isAdmin=adminSnapshot.val()===true}}catch{if(me?.uid===uid)me.isAdmin=false}if(me?.uid!==uid)return;watchTournaments();stopRooms=onValue(ref(db,'admball/rooms'),s=>{rooms=s.val()||{};connectionState='ready';root.dataset.error='';authDiagnostic('rooms_subscription_ready',{roomCount:Object.keys(rooms).length,authenticated:Boolean(auth.currentUser)});if(!roomId && tournamentView !== 'list')render()},error=>{authDiagnostic('rooms_subscription_failed',{errorCode:error?.code||'unknown',authenticated:Boolean(auth.currentUser)});connectionState='error';root.dataset.error='Não foi possível carregar as salas. Verifique sua conexão e as regras do Firebase. '+error.message;if(!roomId)render()})}
 async function restoreBrowserSession(user){
   const fields=['name','customTeamName','shieldUrl','shieldConfig','customShield','useCustomShield','avatarConfig','favoriteTeam','teamImage','team'];
   const values=await Promise.all(fields.map(field=>get(ref(db,`users/${user.uid}/${field}`)).then(snapshot=>snapshot.val()).catch(()=>null)));
@@ -79,11 +81,105 @@ const gameName = ticMode ? 'Jogo da Velha' : penaltyMode ? 'Duelo de Pênaltis' 
 const matchesMode = room => (room?.mode || 'football') === gameMode;
 if (duelMode) document.title = gameName + ' · ADMBall';
 
+let tournaments = {}, tournamentView = null, stopTournaments = null;
+let tournamentLoading = true, tournamentBusy = false, tournamentError = '';
+
+function watchTournaments() {
+  if (ticMode) return;
+  stopTournaments?.();
+  tournamentLoading = true;
+  stopTournaments = onValue(ref(db, 'admball/tournaments'), snapshot => {
+    tournaments = snapshot.val() || {};
+    tournamentLoading = false;
+    if (tournamentView && !roomId) renderTournament();
+  }, () => {
+    tournamentLoading = false;
+    tournamentError = 'Não foi possível carregar os campeonatos.';
+    if (tournamentView && !roomId) renderTournament();
+  });
+}
+
+function navigateTournament(view) {
+  tournamentView = view;
+  tournamentError = '';
+  render();
+}
+
+function renderTournament() {
+  paintTournamentScreen(root, {
+    tournaments, view: tournamentView, mode: gameMode, uid: me.uid,
+    waiting: tournamentLoading, busy: tournamentBusy, error: tournamentError, esc, rooms,
+    onNavigate: navigateTournament, onAction: tournamentAction, onRoom: openTournamentRoom,
+  });
+}
+
+async function callTournament(action, fields) {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Sua sessão expirou. Entre novamente.');
+  const response = await fetch('/api/admball-tournament', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ...fields }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Não foi possível atualizar o campeonato.');
+  return result;
+}
+
+async function tournamentAction(action, fields) {
+  if (tournamentBusy) return;
+  if (action === 'forfeit' && !confirm('Desistir deste confronto? O adversário será classificado.')) return;
+  if (action === 'cancel' && !confirm('Cancelar o campeonato e encerrar as inscrições?')) return;
+  tournamentBusy = true;
+  tournamentError = '';
+  renderTournament();
+  try {
+    const result = await callTournament(action, fields);
+    if (action === 'create') tournamentView = result.id;
+    if (action === 'cancel') tournamentView = 'list';
+  } catch (error) {
+    tournamentError = error.message;
+  } finally {
+    tournamentBusy = false;
+    if (tournamentView && !roomId) renderTournament();
+  }
+}
+
+function openTournamentRoom(id) {
+  const room = rooms[id];
+  if (roomId || !room || room.tournamentId !== tournamentView ||
+      room.status === 'finished' || !room.players?.[me.uid]) return;
+  roomId = id;
+  selectedTeam = room.players[me.uid].team;
+  enterRoom(id, room.hostUid === me.uid, true);
+}
+
 function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>FUTEBOL ENTRE AMIGOS</small></div></div></header><section class="welcome"><div class="eyebrow">MINIJOGOS · BR-DEPRESSÃO</div><h1>Partiu pro jogo?</h1><p>Entre com a mesma conta do app para encontrar salas, jogar e acompanhar os resultados.</p></section><form class="login-card" id="browserLogin"><label>Email<input id="loginEmail" type="email" autocomplete="username" placeholder="voce@email.com" required></label><label>Senha<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required></label><button class="primary" type="submit">Entrar e ver salas</button><div class="login-error" role="alert">${esc(root.dataset.error||'')}</div><small>Este acesso é para testar o ADMBall no navegador com sua conta do app.</small></form>`;document.querySelector('#browserLogin').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;button.textContent='Entrando…';root.dataset.error='';try{const credential=await signInWithEmailAndPassword(auth,document.querySelector('#loginEmail').value.trim(),document.querySelector('#loginPassword').value);const fields=['name','customTeamName','shieldUrl','shieldConfig','useCustomShield'];const values=await Promise.all(fields.map(field=>get(ref(db,`users/${credential.user.uid}/${field}`)).then(s=>s.val()).catch(()=>null)));const p=Object.fromEntries(fields.map((field,i)=>[field,values[i]]));connectionState='connecting';identify({uid:credential.user.uid,name:p.name||credential.user.displayName||'Jogador',teamName:p.customTeamName||'Time sem nome',shield:p.useCustomShield&&p.shieldConfig?{config:p.shieldConfig}:{url:p.shieldUrl||p.favoriteTeam?.logo||null}});subscribeRooms()}catch(error){root.dataset.error=error.code==='auth/invalid-credential'?'Email ou senha incorretos.':error.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde um pouco e tente novamente.':'Não foi possível entrar. Confira sua conexão e os dados.';render()}};return}
-root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>${gameName}</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button><button class="tab" id="history">Resultados</button></div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
+if (tournamentView && !ticMode) { renderTournament(); return; }
+root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>${gameName}</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button><button class="tab" id="history">Resultados</button>${!ticMode ? '<button class="tab" id="championships">Campeonatos</button>' : ''}</div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
 document.querySelector('#useBrowserLogin')?.addEventListener('click',()=>{browserLoginChosen=true;me=null;root.dataset.error='';render()});document.querySelector('#create').onclick=createDialog;
 document.querySelector('#available').onclick=()=>selectRoomTab(false);
 document.querySelector('#history').onclick=()=>selectRoomTab(true);
+document.querySelector('#championships')?.addEventListener('click', () => navigateTournament('list'));
+if (penaltyMode) {
+  const avatarButton = document.createElement('button');
+  avatarButton.className = 'secondary';
+  avatarButton.type = 'button';
+  avatarButton.textContent = 'Ver meu avatar 3D';
+  avatarButton.disabled = connectionState !== 'ready';
+  avatarButton.onclick = async () => {
+    avatarButton.disabled = true;
+    const uid = auth.currentUser?.uid;
+    try {
+      await showAvatarPreview(async () => {
+        if (!uid) return null;
+        return (await get(ref(db, `users/${uid}/avatarConfig`))).val();
+      });
+    } finally {
+      avatarButton.disabled = false;
+    }
+  };
+  document.querySelector('#create').before(avatarButton);
+}
 renderRoomPage();
 }
 
@@ -112,14 +208,14 @@ function renderRoomPage() {
   if (connectionState !== 'ready') return;
 
   const entries = Object.entries(rooms)
-    .filter(([, room]) => room && matchesMode(room) && (roomHistory ? room.status === 'finished' : room.status !== 'finished' && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
+    .filter(([, room]) => room && !room.tournamentId && matchesMode(room) && (roomHistory ? room.status === 'finished' : room.status !== 'finished' && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
     .sort(([, a], [, b]) => (b.finishedAt || b.createdAt || 0) - (a.finishedAt || a.createdAt || 0));
   const perPage = innerHeight < 560 || innerWidth < 620 ? 1 : innerHeight < 900 ? 2 : 3;
   const pageCount = Math.max(1, Math.ceil(entries.length / perPage));
   roomPage = Math.min(roomPage, pageCount - 1);
   const page = entries.slice(roomPage * perPage, (roomPage + 1) * perPage);
   container.innerHTML = page.length ? page.map(([id, room]) => roomHistory
-    ? `<article class="room result-card"><div><span class="badge">FINALIZADA</span><h2>${room.teamSize} × ${room.teamSize}</h2><p>Azul ${room.state?.score?.[0] ?? 0} — ${room.state?.score?.[1] ?? 0} Vermelho</p></div></article>`
+    ? `<article class="room result-card"><div><span class="badge">FINALIZADA</span><h2>${esc(room.teamSize)} × ${esc(room.teamSize)}</h2><p>Azul ${finalScore(room)[0]} — ${finalScore(room)[1]} Vermelho</p></div><button class="secondary" data-result="${esc(id)}">Ver resultado</button></article>`
     : roomMarkup(id, room)).join('')
     : roomHistory
       ? '<div class="empty"><strong>Sem resultados ainda</strong>As partidas finalizadas aparecem aqui.</div>'
@@ -135,19 +231,27 @@ function renderRoomPage() {
   for (const button of container.querySelectorAll('[data-join]')) button.onclick = () => join(button.dataset.join, button.dataset.team, false);
   for (const button of container.querySelectorAll('[data-watch]')) button.onclick = () => join(button.dataset.watch, null, true);
   for (const button of container.querySelectorAll('[data-delete]')) button.onclick = () => deleteHostedRoom(button.dataset.delete);
+  for (const button of container.querySelectorAll('[data-result]')) {
+    button.onclick = () => {
+      const match = rooms[button.dataset.result];
+      if (match?.status === 'finished') showMatchResult(match);
+    };
+  }
 }
 window.addEventListener('resize', renderRoomPage);
 
-function hostedRoom(){return Object.entries(rooms).find(([,r])=>matchesMode(r)&&r?.hostUid===me?.uid&&r.status!=='finished')}
+function hostedRoom(){return Object.entries(rooms).find(([,r])=>!r.tournamentId&&matchesMode(r)&&r.hostUid===me?.uid&&r.status!=='finished')}
 function roomMarkup(id,r){
-  const players=Object.values(r.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red'),cap=r.teamSize||1,live=r.status==='playing',spectators=Object.values(r.players||{}).filter(p=>p.spectator).length,hostPlayer=r.players?.[r.hostUid]||{name:r.hostName||'Jogador'},canDelete=r.hostUid===me.uid||me.isAdmin,hasActions=live||canDelete;
+  const players=Object.values(r.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red'),cap=r.teamSize||1,live=r.status==='playing',spectators=Object.values(r.players||{}).filter(p=>p.spectator).length,hostPlayer=r.players?.[r.hostUid]||{name:r.hostName||'Jogador'},canDelete=r.hostUid===me.uid||me.isAdmin,membership=r.players?.[me.uid],hasActions=live||canDelete||Boolean(membership);
   const side=(team,members)=>{
     const label=team==='blue'?'Azul':'Vermelho',shown=members.slice(0,cap).map(p=>`<span class="room-member" title="${esc(p.name||'Jogador')}">${playerIdentityMarkup(p,'room-player-art')}<b>${esc(p.name||'Jogador')}</b>${p.uid===r.hostUid?'<i>HOST</i>':''}</span>`);
     for(let i=members.length;i<cap;i++)shown.push('<span class="room-member room-member-open"><span class="room-open-seat">＋</span><b>Vaga aberta</b></span>');
-    const joinButton=live||r.transport!=='webrtc'?'':`<button class="room-team-join room-join-${team}" data-join="${id}" data-team="${team}" ${members.length>=cap?'disabled':''}>${members.length>=cap?`${label} cheio`:`Entrar no ${label.toLowerCase()}`}</button>`;
+    const joinButton=live||membership||r.transport!=='webrtc'?'':`<button class="room-team-join room-join-${team}" data-join="${id}" data-team="${team}" ${members.length>=cap?'disabled':''}>${members.length>=cap?`${label} cheio`:`Entrar no ${label.toLowerCase()}`}</button>`;
     return `<div class="room-side room-side-${team}"><div class="room-side-label">${team==='blue'?'AZUL':'VERMELHO'} <small>${members.length}/${cap}</small></div><div class="room-roster">${shown.join('')}</div>${joinButton}</div>`;
   };
-  const actions=hasActions?`<div class="open-match-actions">${live&&r.transport==='webrtc'?`<button class="secondary" data-watch="${id}">Assistir partida</button>`:''}${canDelete?`<button class="secondary room-delete" data-delete="${id}">${me.isAdmin&&r.hostUid!==me.uid?'Apagar sala':'Apagar minha sala'}</button>`:''}</div>`:'';
+  const enter = r.transport === 'webrtc' && (live || membership)
+    ? `<button class="secondary" data-watch="${id}">${membership ? (live ? 'Voltar à partida' : 'Voltar à sala') : 'Assistir partida'}</button>` : '';
+  const actions=hasActions?`<div class="open-match-actions">${enter}${canDelete?`<button class="secondary room-delete" data-delete="${id}">${me.isAdmin&&r.hostUid!==me.uid?'Apagar sala':'Apagar minha sala'}</button>`:''}</div>`:'';
   return `<article class="room open-match ${live?'room-in-play':''} ${hasActions?'has-room-actions':'room-no-actions'}"><div class="room-match-heading"><span class="match-state ${live?'is-live':''}"><i></i>${live?'EM ANDAMENTO':'SALA ABERTA'}</span><span class="room-format">${cap} × ${cap}<i>·</i>${ticMode?'JOGO DA VELHA':penaltyMode?'PÊNALTIS':Math.ceil((r.duration||120)/60)+' MIN'}</span><span class="room-spectators">${spectators} ${spectators===1?'espectador':'espectadores'}</span></div><div class="room-host-row">${playerIdentityMarkup(hostPlayer,'room-host-art')}<span><small>ANFITRIÃO</small><strong>${esc(hostPlayer.name||'Jogador')}</strong></span>${hostPlayer.teamName?`<em>${esc(hostPlayer.teamName)}</em>`:''}</div><div class="room-versus-roster">${side('blue',blue)}<span class="room-versus">VS</span>${side('red',red)}</div>${actions}</article>`;
 }
 function createDialog(){
@@ -159,10 +263,47 @@ function createDialog(){
   document.querySelector('#confirm').onclick=()=>makeRoom(n);
 }
 async function makeRoom(n){if(connectionState!=='ready'||!auth.currentUser)return;if(hostedRoom()){alert('Você já tem uma sala aberta. Apague-a antes de criar outra.');return;}const button=document.querySelector('#confirm');button.disabled=true;button.textContent='Criando…';const roomRef=push(ref(db,'admball/rooms')),duration=n<3?120:n===3?180:300;try{await set(roomRef,{hostUid:me.uid,hostName:me.name,transport:'webrtc',mode:gameMode,createdAt:Date.now(),teamSize:n,duration,status:'waiting',players:{[me.uid]:{uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team:'blue',spectator:false,joinedAt:Date.now(),x:145,y:250}},state:{score:[0,0],clock:duration,ball:{x:400,y:250,vx:0,vy:0}}});roomId=roomRef.key;document.querySelector('#createDialog')?.remove();enterRoom(roomId,true)}catch(error){button.disabled=false;button.textContent='Criar sala';let message=document.querySelector('#createError');if(!message){message=document.createElement('p');message.id='createError';message.className='login-error';message.setAttribute('role','alert');button.closest('.dialog').append(message)}message.textContent='Não foi possível criar a sala. Verifique a conexão e as permissões do Firebase. '+error.message}}
-async function join(id,team,spectator){const r=rooms[id];if(!r||!matchesMode(r)||r.transport!=='webrtc')return;const own=hostedRoom();if(own&&own[0]!==id){alert('Apague sua sala aberta antes de entrar em outra.');return;}if(own&&own[0]===id){roomId=id;enterRoom(id);return;}if(!spectator&&!team)return;try{const latest=(await get(ref(db,`admball/rooms/${id}`))).val();if(!latest||!matchesMode(latest)||latest.transport!=='webrtc'||latest.status==='finished'){alert('Essa sala já não está disponível.');return}const existing=latest.players?.[me.uid];if(!spectator&&!existing){const count=Object.values(latest.players||{}).filter(p=>p&&!p.spectator&&p.team===team).length;if(count>=(latest.teamSize||1)){alert('Esse time acabou de ficar cheio. Escolha o outro lado ou assista à partida.');return}}const entry={uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team,spectator,joinedAt:Date.now(),x:team==='blue'?150:650,y:250};await runTransaction(ref(db,`admball/rooms/${id}/players/${me.uid}`),current=>current||entry);roomId=id;selectedTeam=team;enterRoom(id)}catch(error){roomId=null;alert('Não foi possível entrar na sala: '+error.message)}}
+let joiningRoom = false;
+async function join(id, team, spectator) {
+  if (joiningRoom || roomId || !auth.currentUser) return;
+  const own = hostedRoom();
+  if (own && own[0] !== id) {
+    alert('Apague sua sala aberta antes de entrar em outra.');
+    return;
+  }
+  if (!spectator && !['blue', 'red'].includes(team)) return;
+  joiningRoom = true;
+  try {
+    const latest = (await get(ref(db, `admball/rooms/${id}`))).val();
+    if (!latest || latest.tournamentId || !matchesMode(latest) || latest.transport !== 'webrtc' || latest.status === 'finished') {
+      throw new Error('Essa sala já não está disponível.');
+    }
+    const existing = latest.players?.[me.uid];
+    if (!existing) {
+      if (!spectator && latest.status !== 'waiting') throw new Error('A partida começou. Você pode entrar como espectador.');
+      const count = Object.values(latest.players || {}).filter(p => !p.spectator && p.team === team).length;
+      if (!spectator && count >= (latest.teamSize || 1)) throw new Error('Esse time está cheio. Escolha o outro lado.');
+      const entry = {
+        uid: me.uid, name: me.name, teamName: me.teamName, shield: me.shield,
+        avatarSvg: me.avatarSvg || null, team, spectator, joinedAt: Date.now(),
+        x: team === 'blue' ? 150 : 650, y: 250,
+      };
+      await runTransaction(ref(db, `admball/rooms/${id}/players/${me.uid}`), current => current || entry, { applyLocally: false });
+    }
+    roomId = id;
+    selectedTeam = existing?.team ?? team;
+    enterRoom(id, latest.hostUid === me.uid);
+  } catch (error) {
+    alert('Não foi possível entrar na sala: ' + error.message);
+  } finally {
+    joiningRoom = false;
+  }
+}
 function syncMyAppearance(){const current=roomData?.players?.[me.uid];if(!current||appearanceSyncPending)return;const next={name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null};if(current.name===next.name&&current.teamName===next.teamName&&JSON.stringify(current.shield||null)===JSON.stringify(next.shield||null)&&current.avatarSvg===(next.avatarSvg||null))return;appearanceSyncPending=true;update(ref(db,`admball/rooms/${roomId}/players/${me.uid}`),next).catch(()=>{}).finally(()=>{appearanceSyncPending=false})}
 let matchTransport, transportRoomId, reconnectTimer;
-let matchSequence = 0, receivedSequence = -1, finalizingMatch = false;
+let matchSequence = 0, receivedSequence = -1, finalizingMatch = null;
+let finishRetryAfter = 0;
+let roomDisconnect = null;
 let movementSequence = 0;
 const lastMovement = new Map();
 const liveActions = new Map();
@@ -180,6 +321,8 @@ function closeMatchTransport() {
   document.querySelector('#goalBanner')?.classList.remove('show');
   seenGoalEventId = null;
   document.querySelector('#coinReveal')?.remove();
+  penaltyStage?.stopReplay?.();
+  penaltyStage?.avatars?.dispose();
   penaltyStage?.remove();
   penaltyStage = null;
   penaltyChoices.clear();
@@ -199,6 +342,7 @@ function closeMatchTransport() {
   matchInputs.clear();
   actionTimes.clear();
   lastMovement.clear();
+  pausedTournamentAt = 0;
 }
 
 function updateConnectionLabel() {
@@ -308,6 +452,10 @@ function connectMatch(id) {
     },
     onMessage: receiveMatchMessage,
     onStatus: () => {
+      if (roomData?.tournamentId && roomData.hostUid !== me.uid && !matchTransport?.ready(roomData.hostUid)) {
+        receivedSequence = -1;
+        selectedPenalty = null;
+      }
       if (roomData?.hostUid === me.uid) {
         for (const id of lastMovement.keys()) if (!matchTransport?.ready(id)) lastMovement.delete(id);
       }
@@ -322,43 +470,61 @@ function connectMatch(id) {
   }, 2000);
 }
 
-function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid) {
+async function sharePenaltyAvatar(id, uid) {
+  try {
+    const snapshot = await get(ref(db, `users/${uid}/avatarConfig`));
+    if (roomId !== id || me?.uid !== uid) return;
+    const config = snapshot.val();
+    await runTransaction(ref(db, `admball/rooms/${id}/players/${uid}`), current => {
+      if (!current || roomId !== id || me?.uid !== uid) return;
+      if (JSON.stringify(current.avatarConfig ?? null) === JSON.stringify(config)) return;
+      const next = { ...current };
+      if (config) next.avatarConfig = config;
+      else delete next.avatarConfig;
+      return next;
+    });
+  } catch {
+    // A profile read or appearance update can fail without affecting play.
+  }
+}
+
+function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = false) {
   stopRoom?.();
+  cancelRoomDisconnect();
+  let avatarRequested = false;
   stopRoom = onValue(ref(db, `admball/rooms/${id}`), snapshot => {
     const next = snapshot.val();
     if (!next) {
-      closeMatchTransport();
-      cancelAnimationFrame(raf);
-      raf = 0;
-      roomId = roomData = null;
-      stopRoom?.();
-      stopRoom = null;
-      document.querySelector('#game').style.display = 'none';
-      root.classList.remove('in-room');
-      root.style.display = 'block';
-      render();
-      if (!leavingRoom) alert('O anfitrião encerrou a sala.');
+      returnToRoomList();
+      if (!leavingRoom) alert(isTournament ? 'O confronto não está disponível.' : 'O anfitrião encerrou a sala.');
       return;
     }
     if (next.status === 'playing' && roomData?.status === 'playing' && transportRoomId === id) {
       next.state = roomData.state;
+    } else if (isTournament && next.status === 'playing' && next.hostUid === me.uid &&
+        next.state?.until && next.state.phase !== 'finished') {
+      const savedAt = next.state.tournamentSavedAt ?? next.startedAt;
+      next.state.until = Date.now() + Math.max(0, next.state.until - savedAt);
     }
     roomData = next;
     if (next.status === 'finished') {
+      stopRoom?.();
+      stopRoom = null;
+      cancelRoomDisconnect();
       closeMatchTransport();
       cancelAnimationFrame(raf);
       raf = 0;
-      if (duelMode) showMatchResult(next);
-      else {
-        document.querySelector('#game').style.display = 'none';
-        root.style.display = 'block';
-        showRoom();
-      }
+      document.querySelector('#game').style.display = 'none';
+      showMatchResult(next, returnToRoomList);
       return;
     }
     else if (next.transport === 'webrtc') {
       connectMatch(id);
       matchTransport?.sync(Object.keys(next.players || {}));
+    }
+    if (penaltyMode && !avatarRequested && next.players?.[me.uid] && !next.players[me.uid].spectator) {
+      avatarRequested = true;
+      void sharePenaltyAvatar(id, me.uid);
     }
     syncMyAppearance();
     if (next.status === 'playing') showGame();
@@ -372,15 +538,31 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid) {
     }
     updateConnectionLabel();
   });
-  const disconnect = isHost
-    ? onDisconnect(ref(db)).update({ [`admball/rooms/${id}`]: null, [`admball/signals/${id}`]: null })
-    : onDisconnect(ref(db, `admball/rooms/${id}/players/${me.uid}`)).remove();
-  disconnect.catch(error => console.warn('ADMBall: falha ao registrar saída', error));
+  if (!isTournament) armRoomDisconnect(id, isHost);
+}
+
+function armRoomDisconnect(id, host) {
+  const roomPath = `admball/rooms/${id}`;
+  const paths = host ? [`admball/signals/${id}`, roomPath] : [`${roomPath}/players/${me.uid}`];
+  const operations = paths.map(path => onDisconnect(ref(db, path)));
+  roomDisconnect = { id, operations };
+  for (const operation of operations) {
+    operation.remove().catch(error => console.warn('ADMBall: falha ao registrar saída', error));
+  }
+}
+
+function cancelRoomDisconnect() {
+  const operations = roomDisconnect?.operations || [];
+  roomDisconnect = null;
+  const cancelled = Promise.all(operations.map(operation => operation.cancel()));
+  cancelled.catch(error => console.warn('ADMBall: falha ao cancelar saída automática', error));
+  return cancelled;
 }
 function showRoom(){
   const players=Object.values(roomData.players||{}),blue=players.filter(p=>!p.spectator&&p.team==='blue'),red=players.filter(p=>!p.spectator&&p.team==='red'),spectators=players.filter(p=>p.spectator),cap=roomData.teamSize||1,waiting=roomData.status==='waiting',host=roomData.hostUid===me.uid,ready=blue.length>0&&red.length>0;
   const hostName=roomData.players?.[roomData.hostUid]?.name||roomData.hostName||'Jogador',durationOptions=[120,180,300],defaultDuration=cap<3?120:cap===3?180:300,duration=durationOptions.includes(Number(roomData.duration))?Number(roomData.duration):defaultDuration;
-  const myPlayer=roomData.players?.[me.uid],teamAction=(team,members)=>{if(!waiting)return '';const onTeam=!myPlayer?.spectator&&myPlayer?.team===team;if(onTeam)return `<button class="team-select team-select-${team}" disabled>VOCÊ ESTÁ NESTE TIME</button>`;if(members.length>=cap)return '<p class="team-full" role="status">TIME COMPLETO</p>';return `<button class="team-select team-select-${team}" data-switch-team="${team}">ENTRAR NO ${team==='blue'?'AZUL':'VERMELHO'}</button>`};
+  const tournamentMatch = Boolean(roomData.tournamentId);
+  const myPlayer=roomData.players?.[me.uid],teamAction=(team,members)=>{if(!waiting)return '';const onTeam=!myPlayer?.spectator&&myPlayer?.team===team;if(onTeam)return `<button class="team-select team-select-${team}" disabled>VOCÊ ESTÁ NESTE TIME</button>`;if(tournamentMatch)return '';if(members.length>=cap)return '<p class="team-full" role="status">TIME COMPLETO</p>';return `<button class="team-select team-select-${team}" data-switch-team="${team}">ENTRAR NO ${team==='blue'?'AZUL':'VERMELHO'}</button>`};
   root.classList.add('in-room');
   root.innerHTML=`<section class="room-lobby-screen" aria-label="Lobby da partida">
     <header class="lobby-topbar"><button id="back" class="lobby-back" aria-label="Voltar às salas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg><span>Salas</span></button><div class="lobby-brand"><span class="lobby-brand-mark">A</span><span><strong>ADMBall</strong><small>LOBBY DA PARTIDA</small></span></div><div class="lobby-live"><i></i>${waiting?'SALA ABERTA':'PARTIDA ENCERRADA'}</div></header>
@@ -393,13 +575,27 @@ function showRoom(){
     </main>
     <footer class="lobby-footer"><div class="lobby-ready-copy"><span class="ready-light ${ready?'ready':''}"></span><span><strong>${!waiting?'Placar final':ready?'Os dois times estão em campo':'Falta alguém no time adversário'}</strong><small>${waiting&&ready?'O anfitrião pode iniciar a partida':`${blue.length} no azul · ${red.length} no vermelho`}</small></span></div>${host&&waiting?`<button class="lobby-start" id="start" ${ready?'':'disabled'}><span>COMEÇAR PARTIDA</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>`:`<span class="host-wait">${waiting?'Aguardando o anfitrião iniciar':'Partida encerrada'}</span>`}</footer>
   </section>`;
-  document.querySelector('#back').onclick = waiting ? leaveRoom : returnToRoomList;
+  document.querySelector('#back').onclick = leaveRoom;
+  if (tournamentMatch) {
+    document.querySelector('#back span').textContent = 'Chave';
+    document.querySelector('#back').setAttribute('aria-label', 'Voltar à chave');
+    const heading = root.querySelector('.lobby-heading h1');
+    if (heading) heading.textContent = 'Confronto do campeonato';
+  }
   document.querySelectorAll('[data-switch-team]').forEach(button=>button.onclick=()=>switchTeam(button.dataset.switchTeam));
   document.querySelector('#roomDuration')?.addEventListener('change',event=>updateRoomDuration(Number(event.currentTarget.value),event.currentTarget));
   root.querySelector('#ballModel')?.addEventListener('change', changeMatchOption);
   root.querySelector('#coinPick')?.addEventListener('change', changeMatchOption);
-  root.querySelector('#start')?.addEventListener('click', () => {
-    startMatch(roomData.coinPick || 'Cara').catch(error => alert('Não foi possível iniciar a partida: ' + error.message));
+  root.querySelector('#start')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await startMatch(roomData.coinPick || 'Cara');
+    } catch (error) {
+      alert('Não foi possível iniciar a partida: ' + error.message);
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
   });
   const status = document.createElement('small');
   status.id = 'matchConnection';
@@ -511,31 +707,38 @@ async function startMatch(pick) {
     'Ainda conectando: ' + pending.map(player => player.name || 'Jogador').join(', ')
     + '. Começar mesmo assim? Eles poderão jogar assim que conectarem.'
   )) return;
-  if (duelMode) {
-    if (players.length !== 2) {
-      alert('Este jogo precisa de exatamente um jogador em cada lado.');
-      return;
-    }
-    finalizingMatch = false;
-    penaltyChoices.clear();
-    await update(ref(db, `admball/rooms/${roomId}`), {
-      status: 'playing', startedAt: Date.now(), state: ticMode ? newTicTacToe() : newShootout(),
-    });
-    return;
-  }
+  const id = roomId;
   const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
-  const hostTeam = roomData.players[me.uid].team;
-  const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);
-  const now = Date.now() + COIN_TOSS_MS;
-  finalizingMatch = false;
-  await update(ref(db, `admball/rooms/${roomId}`), {
-    status: 'playing', startedAt: now, endsAt: now + roomData.duration * 1000,
-    state: {
-      positions: kickoff(roomData.players, fieldMode(roomData.teamSize)),
-      ball: { x: 0, y: 0, vx: 0, vy: 0 },
-      score: [0, 0], coinFace, countdown: 3, kickoffTeam, kickoffTime: 7, clock: roomData.duration,
-    },
-  });
+  const startedAt = Date.now();
+  const duel = duelMode ? (ticMode ? newTicTacToe() : newShootout(startedAt)) : null;
+  finishRetryAfter = 0;
+  penaltyChoices.clear();
+  const result = await runTransaction(ref(db, `admball/rooms/${id}`), current => {
+    if (roomId !== id || current?.hostUid !== me.uid || current.status !== 'waiting') return;
+    const roster = Object.values(current.players || {}).filter(player => !player.spectator);
+    const cap = current.teamSize || 1;
+    const ready = ['blue', 'red'].every(team => {
+      const members = roster.filter(player => player.team === team);
+      return members.length <= cap && members.some(player => isPlayerConnected(player.uid));
+    });
+    if (!ready) return;
+    if (duel && roster.length !== 2) return;
+    if (duel) return { ...current, status: 'playing', startedAt, state: duel };
+    const hostTeam = current.players[me.uid].team;
+    const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);
+    const kickoffAt = startedAt + COIN_TOSS_MS;
+    return {
+      ...current, status: 'playing', startedAt: kickoffAt, endsAt: kickoffAt + current.duration * 1000,
+      state: {
+        positions: kickoff(current.players, fieldMode(current.teamSize)),
+        ball: { x: 0, y: 0, vx: 0, vy: 0 },
+        score: [0, 0], coinFace, countdown: 3, kickoffTeam, kickoffTime: 7, clock: current.duration,
+      },
+    };
+  }, { applyLocally: false });
+  if (!result.committed && roomId === id && roomData?.status === 'waiting') {
+    throw new Error('Confira o limite de vagas e se há jogadores conectados nos dois times.');
+  }
 }
 function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){setMatchAudio(true);last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
@@ -646,6 +849,7 @@ function queueAction(uid, kind) {
 function tick(t) {
   raf = requestAnimationFrame(tick);
   if (leavingRoom || roomData?.status !== 'playing') return;
+  if (tournamentWaiting()) { last = t; return; }
   const dt = last ? Math.min((t - last) / 1000, .083) : 0;
   last = t;
   const { players, state, hostUid } = roomData;
@@ -683,7 +887,9 @@ function tick(t) {
       matchTransport?.send(hostUid, { type: 'input', sequence: ++movementSequence, ...input });
     }
   }
-  if (hostUid === me.uid && !countingDown) {
+  const tournamentDecided = roomData.tournamentId && state.clock <= 0 && state.score[0] !== state.score[1];
+  if (hostUid === me.uid && tournamentDecided) void finishMatch(state.score);
+  if (hostUid === me.uid && !countingDown && !tournamentDecided) {
     for (const uid of Object.keys(state.positions)) if (!players[uid] || players[uid].spectator) delete state.positions[uid];
     for (const [uid, input] of matchInputs) if (t - input.time > 300) matchInputs.delete(uid);
     if (state.kickoffTeam) {
@@ -737,7 +943,7 @@ function tick(t) {
     if (t - lastWrite >= 50) {
       lastWrite = t;
       writeState({});
-      if (clock === 0) void finishMatch(state.score);
+      if (clock === 0 && (!roomData.tournamentId || state.score[0] !== state.score[1])) void finishMatch(state.score);
     }
   }
   if (!fpsSince) fpsSince = t;
@@ -759,7 +965,8 @@ function tick(t) {
   paintActors(players);
   paintKickoffAndAim(state, mine, mode);
   applyCamera(playing ? position : null, dt);
-  document.querySelector('#clock').textContent = fmt(Math.ceil(state.clock ?? roomData.duration));
+  document.querySelector('#clock').textContent = roomData.tournamentId && state.clock <= 0 && state.score[0] === state.score[1]
+    ? 'Gol de ouro' : fmt(Math.ceil(state.clock ?? roomData.duration));
   updateScoreboard(state.score);
 }
 function writeState(values) {
@@ -769,22 +976,80 @@ function writeState(values) {
     showGoalCard(values.goalEvent);
   }
   matchTransport?.broadcast({ type: 'snapshot', sequence: ++matchSequence, state }, Boolean(values.goalEvent));
+  saveTournamentCheckpoint();
+}
+
+let checkpointAt = 0, pausedTournamentAt = 0;
+
+function tournamentWaiting() {
+  if (!roomData.tournamentId) return false;
+  const game = document.querySelector('#game');
+  const state = roomData.state;
+  const decided = state.phase === 'finished' ||
+    (!penaltyMode && state.clock <= 0 && state.score[0] !== state.score[1]);
+  const connected = decided || (roomData.hostUid === me.uid
+    ? hasConnectedTeams() : Boolean(matchTransport?.ready(roomData.hostUid)));
+  game.classList.toggle('tournament-paused', !connected);
+  if (!connected) {
+    if (!game.querySelector('.tournament-reconnecting')) {
+      const notice = document.createElement('p');
+      notice.className = 'tournament-reconnecting';
+      notice.setAttribute('role', 'status');
+      notice.textContent = 'Confronto pausado. Aguardando reconexão.';
+      game.append(notice);
+    }
+    if (!pausedTournamentAt) pausedTournamentAt = Date.now();
+    return true;
+  }
+  if (pausedTournamentAt && roomData.hostUid === me.uid && roomData.state.until) {
+    roomData.state.until += Date.now() - pausedTournamentAt;
+  }
+  pausedTournamentAt = 0;
+  return false;
+}
+
+async function saveTournamentCheckpoint(force = false) {
+  if (!roomData?.tournamentId || roomData.hostUid !== me.uid || roomData.status !== 'playing'
+      || finalizingMatch === roomId || (!force && Date.now() < checkpointAt)) return;
+  checkpointAt = Date.now() + 5000;
+  const state = JSON.parse(JSON.stringify(roomData.state));
+  state.tournamentSavedAt = pausedTournamentAt || Date.now();
+  await set(ref(db, `admball/rooms/${roomId}/state`), state)
+    .catch(error => console.warn('ADMBall: não foi possível salvar o ponto de retomada', error));
 }
 
 async function finishMatch(score) {
-  if (finalizingMatch) return;
-  finalizingMatch = true;
+  const id = roomId;
+  const uid = me.uid;
+  if (!id || roomData?.hostUid !== uid || finalizingMatch === id || Date.now() < finishRetryAfter) return;
+  finalizingMatch = id;
+  const attempts = penaltyMode ? roomData.state?.attempts : null;
+  const state = { score: [...score], clock: 0, ...(attempts ? { attempts } : {}) };
+  const finishedAt = Date.now();
+  const tournamentId = roomData.tournamentId;
   try {
-    await remove(ref(db, `admball/signals/${roomId}`)).catch(console.warn);
-    await onDisconnect(ref(db, `admball/rooms/${roomId}`)).cancel();
-    await update(ref(db, `admball/rooms/${roomId}`), {
-      status: 'finished',
-      finishedAt: Date.now(),
-      state: { score, clock: 0, ...(penaltyMode ? {attempts: roomData.state.attempts} : {}) },
-    });
+    if (tournamentId) {
+      await callTournament('finish', { id: tournamentId, roomId: id, score: state.score, attempts });
+      return;
+    }
+    if (roomDisconnect?.id === id) await cancelRoomDisconnect();
+    const result = await runTransaction(ref(db, `admball/rooms/${id}`), current => {
+      if (current?.hostUid !== uid || current.status !== 'playing') return;
+      const roster = Object.values(current.players || {}).filter(player => !player.spectator);
+      const resultTeams = Object.fromEntries(['blue', 'red'].map(team => [
+        team, roster.filter(player => player.team === team).map(player => player.name || 'Jogador'),
+      ]));
+      return { ...current, status: 'finished', finishedAt, state, resultTeams };
+    }, { applyLocally: false });
+    if (result.committed) void remove(ref(db, `admball/signals/${id}`)).catch(console.warn);
   } catch (error) {
-    finalizingMatch = false;
+    if (roomId === id && roomData?.status === 'playing') {
+      finishRetryAfter = Date.now() + 2000;
+      if (!tournamentId) armRoomDisconnect(id, true);
+    }
     console.warn('ADMBall: não foi possível salvar o resultado', error);
+  } finally {
+    if (finalizingMatch === id) finalizingMatch = null;
   }
 }
 let lastWrite=0;
@@ -839,20 +1104,36 @@ function paintKickoffAndAim(state, mine, mode) {
   aim.style.setProperty('--shot-angle', angle + 'rad');
 }
 
-function showMatchResult(match) {
+function finalScore(match) {
+  return [0, 1].map(index => {
+    const score = match.state?.score?.[index];
+    return Number.isSafeInteger(score) && score >= 0 ? score : 0;
+  });
+}
+
+function showMatchResult(match, onReturn) {
   if (document.querySelector('#matchResult')) return;
-  const [blue = 0, red = 0] = match.state?.score || [];
-  const winner = blue === red ? 'Empate' : teamLabel(blue > red ? 'blue' : 'red') + ' venceu';
+  const [blue, red] = finalScore(match);
+  const byForfeit = match.tournamentOutcome?.forfeitedBy;
+  const winningSide = match.tournamentOutcome?.winner === match.hostUid ? 'blue' : 'red';
+  const winner = byForfeit ? teamLabel(winningSide) + ' venceu por desistência'
+    : blue === red ? 'Empate' : teamLabel(blue > red ? 'blue' : 'red') + ' venceu';
+  const team = (side, score) => {
+    const roster = match.resultTeams?.[side] ?? Object.values(match.players || {})
+      .filter(player => !player.spectator && player.team === side).map(player => player.name);
+    const names = Array.isArray(roster) ? roster.filter(name => typeof name === 'string').join(', ') : '';
+    return `<span>${teamLabel(side)} <b>${byForfeit ? '–' : score}</b>${names ? `<small>${esc(names)}</small>` : ''}</span>`;
+  };
   const dialog = document.createElement('dialog');
   dialog.id = 'matchResult';
   dialog.className = 'match-card match-result dialog';
   dialog.setAttribute('aria-labelledby', 'matchResultTitle');
   dialog.innerHTML = `<h2 id="matchResultTitle">Fim de jogo</h2>
-    <div class="match-result-score"><span>Azul <b>${blue}</b></span><span>Vermelho <b>${red}</b></span></div>
-    <p>${winner}</p><form method="dialog"><button class="primary">Voltar ao lobby</button></form>`;
+    <div class="match-result-score">${team('blue', blue)}${team('red', red)}</div>
+    <p>${winner}</p><form method="dialog"><button class="primary">${onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
   dialog.addEventListener('close', () => {
     dialog.remove();
-    returnToRoomList();
+    onReturn?.();
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
@@ -861,12 +1142,20 @@ function showMatchResult(match) {
 function returnToRoomList() {
   stopRoom?.();
   stopRoom = null;
+  cancelRoomDisconnect();
+  closeMatchTransport();
+  checkpointAt = 0;
+  cancelAnimationFrame(raf);
+  raf = 0;
   roomId = roomData = null;
-  sprintHeld = false;
   document.querySelector('#game').style.display = 'none';
+  document.querySelector('#game').classList.remove('tournament-paused');
   root.classList.remove('in-room');
   root.style.display = 'block';
+  roomHistory = false;
+  roomPage = 0;
   render();
+  root.querySelector(tournamentView ? '#tournamentBack' : '#available')?.focus();
 }
 
 function paintActors(players){
@@ -946,6 +1235,19 @@ let leavingRoom = false;
 async function leaveRoom() {
   const id = roomId;
   if (!id || leavingRoom) return;
+  if (roomData?.status === 'finished') return;
+  if (finalizingMatch === id || (roomData?.status === 'playing' && roomData.state?.phase === 'finished')) return;
+  if (roomData?.tournamentId) {
+    if (roomData.status === 'playing' && !confirm('Voltar à chave? Você poderá retomar este confronto.')) return;
+    leavingRoom = true;
+    try {
+      await saveTournamentCheckpoint(true);
+      if (roomId === id) returnToRoomList();
+    } finally {
+      leavingRoom = false;
+    }
+    return;
+  }
   if (roomData?.status === 'playing' && !confirm('Sair da partida agora?')) return;
   leavingRoom = true;
   try {
@@ -962,20 +1264,7 @@ async function leaveRoom() {
     } else {
       await remove(target);
     }
-    onDisconnect(target).cancel().catch(() => {});
-    if (roomId && roomId !== id) return;
-    closeMatchTransport();
-    cancelAnimationFrame(raf);
-    raf = 0;
-    stopRoom?.();
-    stopRoom = null;
-    roomId = roomData = null;
-    axis = { x: 0, y: 0 };
-    sprintHeld = false;
-    document.querySelector('#game').style.display = 'none';
-    root.classList.remove('in-room');
-    root.style.display = 'block';
-    render();
+    if (roomId === id) returnToRoomList();
   } catch (error) {
     alert('Não foi possível sair da sala: ' + error.message);
   } finally {
@@ -1126,6 +1415,7 @@ function syncDuelState(state) {
   if (now - duelSyncAt < 1000) return;
   duelSyncAt = now;
   matchTransport?.broadcast({ type: 'snapshot', sequence: ++matchSequence, state }, true);
+  saveTournamentCheckpoint();
 }
 
 function acceptPenaltyPick(team, round, choice) {
@@ -1160,7 +1450,7 @@ function showPenaltyGame() {
 
 function penaltyFrame() {
   raf = requestAnimationFrame(penaltyFrame);
-  if (!penaltyStage || roomData?.status !== 'playing') return;
+  if (!penaltyStage || roomData?.status !== 'playing' || leavingRoom || tournamentWaiting()) return;
   const {state, hostUid, players} = roomData;
   if (hostUid === me.uid && resolveShootout(state, penaltyChoices)) writeState({});
   if (hostUid === me.uid) syncDuelState(state);

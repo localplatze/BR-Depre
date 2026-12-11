@@ -143,6 +143,13 @@ export function makeShootoutView(parent, onPick) {
     meter.value = 0;
   };
   parent.append(stage);
+  import('./avatar-3d/shootout-scene.js').then(async ({ attachShootoutScene }) => {
+    if (!stage.isConnected) return;
+    const avatars = await attachShootoutScene(stage);
+    if (stage.isConnected) stage.avatars = avatars;
+  }).catch(() => {
+    // Keep the original players if the 3D renderer cannot load.
+  });
   return stage;
 }
 
@@ -169,18 +176,21 @@ export function paintShootout(stage, state, viewerTeam, selected, players = [], 
   stage.dataset.shooter = state.shooter;
   options.querySelector('.penalty-spin').hidden = !shooting;
   stage.style.setProperty('--aim-size', (29 - skill.precisao * .16) + 'px');
+  const keeper = players.find(player => player.team === other(state.shooter));
+  const kicker = players.find(player => player.team === state.shooter);
+  stage.avatars?.update('keeper', keeper, other(state.shooter));
+  stage.avatars?.update('kicker', kicker, state.shooter);
   const key = state.round + ':' + state.phase;
   if (stage.dataset.animation === key) return;
   stage.dataset.animation = key;
   stage.stopReplay?.();
+  stage.avatars?.rest();
   if (state.phase === 'pick') {
     stage.resetInput();
     stage.dataset.pose = 'ready';
     playMatchSound('whistle');
     if (choosing && [document.body, stage].includes(document.activeElement)) options.querySelector('.penalty-stick').focus({preventScroll:true});
   }
-  const keeper = players.find(player => player.team === other(state.shooter));
-  const kicker = players.find(player => player.team === state.shooter);
   const face = stage.querySelector('.penalty-keeper img');
   const url = avatarUrl(keeper);
   face.hidden = !url;

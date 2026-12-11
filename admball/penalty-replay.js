@@ -74,6 +74,7 @@ export function replayPenalty(stage, replay, elapsed, reveal) {
   function paint(now) {
     const time = now - start;
     if (!stage.isConnected) return;
+    stage.avatars?.replay(time, runUp, replay);
     if (time >= runUp && !kicked) {
       kicked = true;
       playMatchSound('kick');

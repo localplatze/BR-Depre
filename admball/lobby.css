@@ -852,6 +852,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 }
 .match-result-score span + span { background: #50283b; color: #ffbec4; }
 .match-result-score b { font-size: clamp(29px, 7dvh, 49px); line-height: 1.15; }
+.match-result-score small { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 
 .coin-picker {
   text-align: center;
@@ -1433,3 +1434,41 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 }
 #soundToggle:focus-visible { outline: 2px solid #ffe08d; outline-offset: 2px; }
 .game.is-penalty #soundToggle:not([hidden]) { display: none; }
+
+.tournament-screen { padding: 8px 0 20px; }
+.tournament-screen h1 { margin: 18px 0 6px; overflow-wrap: anywhere; }
+.tournament-screen h2 { font-size: 1.12rem; }
+.tournament-screen > p { color: #b8c9da; margin: 8px 0 16px; }
+.tournament-create, .tournament-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.tournament-create label { display: grid; gap: 5px; }
+.tournament-create :is(input, select) {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #577c82;
+  border-radius: 8px;
+  background: #10213b;
+  color: inherit;
+}
+.tournament-list-entry { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.tournament-entrants { padding-inline-start: 24px; line-height: 1.8; }
+.tournament-bracket { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 16px; }
+.tournament-match { margin-block: 10px; padding: 12px; border: 1px solid #577c82; border-radius: 12px; background: #132b45; }
+.tournament-match small { display: block; color: #b8c9da; margin-bottom: 7px; }
+.tournament-player { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.tournament-player span { overflow-wrap: anywhere; }
+.tournament-winner, .tournament-champion { color: #b9f276; font-weight: 800; }
+.tournament-match .tournament-actions { margin-top: 10px; }
+.tournament-reconnecting { display: none; }
+.game.tournament-paused .tournament-reconnecting {
+  position: absolute;
+  inset: var(--hud-height, 58px) 0 0;
+  z-index: 9;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  background: #071735dc;
+  padding: 16px;
+  color: #f3f7fc;
+  text-align: center;
+}

@@ -23,6 +23,7 @@ export default async function handler(req, res) {
     ]);
     const room = roomSnapshot.val();
     if (!room) return res.status(404).json({ error: 'Esta sala já foi encerrada.' });
+    if (room.tournamentId) return res.status(409).json({ error: 'Use a chave para concluir um confronto do campeonato.' });
     const isHost = room.hostUid === caller.uid;
     const isAdmin = adminSnapshot.val() === true;
     if (!isHost && !isAdmin) return res.status(403).json({ error: 'Somente o anfitrião ou um administrador pode apagar esta sala.' });
