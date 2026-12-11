@@ -16,7 +16,7 @@ export function ratings(skill = {}) {
 
 // The ball travels towards the goal plane. The projected arc combines gravity
 // with lateral acceleration from spin. All replay points are made by the host.
-export function simulateKick(shot, dive, shooter, defender, pressure = 0, random = Math.random) {
+export function simulateKick(shot, dive, shooter, defender, pressure = 0, random = Math.random, improvedDefense = false) {
   if (!shot) return {outcome: 'timeout'};
   const a = ratings(shooter), d = ratings(defender);
   const target = aimPoint(shot);
@@ -37,7 +37,7 @@ export function simulateKick(shot, dive, shooter, defender, pressure = 0, random
   const delay = .42 - d.reflexo * .003 - (readsCorner ? .035 : 0);
   const effort = .45 + direction.power * .55;
   const keeperPoint = t => {
-    const travel = clamp((t - delay) / .42, 0, 1);
+    const travel = clamp((t - delay) / (improvedDefense ? .37 : .42), 0, 1);
     const jump = Math.sin(travel * Math.PI * .72);
     return {
       x: 50 + direction.x * d.impulsao * .31 * effort * travel,
@@ -54,14 +54,18 @@ export function simulateKick(shot, dive, shooter, defender, pressure = 0, random
   let impact = {x, y}, contact = 1, post = false, save = null;
   let outcome = y >= bottom ? 'weak' : inside(impact) ? 'goal' : 'wide';
   // Resolve contact close to the goal plane, with the keeper's pose at that instant.
-  for (let t = .85; t < 1; t += .015) {
+  const samples = improvedDefense ? 64 : 10;
+  for (let i = 0; i < samples + Number(improvedDefense); i++) {
+    const t = .85 + .15 * i / samples;
     const ball = point(t), pose = keeperPoint(flight * t);
-    const gap = Math.hypot((pose.x - ball.x) / (4 + 3 * effort), (pose.y - 6 - ball.y) / 8);
+    const reach = improvedDefense ? 5.1 + 4.2 * effort : 4 + 3 * effort;
+    const gap = Math.hypot((pose.x - ball.x) / reach, (pose.y - 6 - ball.y) / (improvedDefense ? 9.5 : 8));
+    if (improvedDefense && (ball.x < left - radius || ball.x > right + radius || ball.y < top - radius)) continue;
     if (gap > 1) continue;
     contact = t;
     impact = ball;
     save = power < .67 && gap < .64 ? 'catch' : 'parry';
-    outcome = save === 'parry' && inside({x, y}) && gap > .76 && power > .74 ? 'goal' : 'saved';
+    outcome = !improvedDefense && save === 'parry' && inside({x, y}) && gap > .76 && power > .74 ? 'goal' : 'saved';
     break;
   }
   if (!save && frame(impact)) {

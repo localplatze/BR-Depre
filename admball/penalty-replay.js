@@ -9,6 +9,7 @@ export function replayPenalty(stage, replay, elapsed, reveal) {
   const keeper = stage.querySelector('.penalty-keeper');
   const mesh = stage.querySelector('.penalty-mesh');
   const shadow = stage.querySelector('.penalty-ball-shadow');
+  const impact = stage.querySelector('.penalty-impact');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const animations = [];
   let frame;
@@ -17,6 +18,8 @@ export function replayPenalty(stage, replay, elapsed, reveal) {
     cancelAnimationFrame(frame);
     mesh.setAttribute('d', netMesh());
     delete stage.dataset.pose;
+    delete stage.dataset.result;
+    if (impact) delete impact.dataset.kind;
     stage.classList.remove('has-trail');
   };
   if (!replay.ball) { reveal(); return; }
@@ -28,6 +31,13 @@ export function replayPenalty(stage, replay, elapsed, reveal) {
   const end = path.length > 13 ? 180 : 0;
   const impactAt = runUp + contact;
   const resultAt = impactAt + end;
+  function markImpact(kind, point) {
+    if (!impact || !point || reduced) return;
+    const projected = stage.avatars?.aimProjection(point) ?? point;
+    impact.style.left = projected.x + '%';
+    impact.style.top = projected.y + '%';
+    impact.dataset.kind = kind;
+  }
   const animate = (element, keyframes, duration, delay = 0, seek = elapsed) => {
     if (reduced) {
       animations.push(element.animate([keyframes.at(-1), keyframes.at(-1)], {duration: 1, fill: 'both'}));
@@ -83,13 +93,17 @@ export function replayPenalty(stage, replay, elapsed, reveal) {
     if (time >= impactAt && !contacted) {
       contacted = true;
       if (replay.post || replay.outcome === 'post') {
+        markImpact('post', replay.impact);
         playMatchSound('post');
         if (!reduced) animate(stage.querySelector('.penalty-art'), [
           {transform:'translateX(0)'}, {transform:'translateX(-1.5px)'},
           {transform:'translateX(1px)'}, {transform:'translateX(0)'},
         ], 140, 0, 0);
       }
-      else if (replay.save) playMatchSound('save');
+      else if (replay.save) {
+        markImpact('saved', replay.impact);
+        playMatchSound('save');
+      }
     }
     if (time >= resultAt && !resolved) {
       resolved = true;

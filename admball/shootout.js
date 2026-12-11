@@ -20,12 +20,12 @@ export function newShootout(now = Date.now()) {
   };
 }
 
-export function resolveShootout(state, picks, now = Date.now()) {
+export function resolveShootout(state, picks, now = Date.now(), improvedDefense = false) {
   if (state.phase === 'pick') {
     const shot = picks.get(state.shooter), dive = picks.get(other(state.shooter));
     if ((shot === undefined || dive === undefined) && now < state.until) return false;
     const replay = simulateKick(shot, dive, state.skill?.[state.shooter],
-      state.skill?.[other(state.shooter)], Math.min(1, (state.round - 1) / 9));
+      state.skill?.[other(state.shooter)], Math.min(1, (state.round - 1) / 9), Math.random, improvedDefense);
     const goal = replay.outcome === 'goal';
     const index = side(state.shooter);
     state.kicks[index]++;
@@ -56,9 +56,11 @@ export function resolveShootout(state, picks, now = Date.now()) {
   return true;
 }
 
-export function makeShootoutView(parent, onPick) {
+export function makeShootoutView(parent, onPick, { website = false } = {}) {
   const stage = document.createElement('section');
   stage.className = 'penalty-stage penalty-live';
+  stage.classList.toggle('penalty-website', website);
+  const meterMarkup = '<meter min="0" max="1" value="0" aria-label="Força"></meter>';
   stage.tabIndex = -1;
   stage.setAttribute('aria-label', 'Disputa de pênaltis');
   stage.innerHTML = `${stadiumArt()}
@@ -71,17 +73,34 @@ export function makeShootoutView(parent, onPick) {
     <div class="penalty-input" hidden>
       <i class="penalty-aim" aria-hidden="true"></i>
       <div class="penalty-stick" tabindex="0" aria-label="Direção. Use as setas do teclado ou arraste."><span></span></div>
-      <div class="penalty-charge"><label class="penalty-spin">Curva <input type="range" min="-1" max="1" step=".1" value="0"></label><meter min="0" max="1" value="0" aria-label="Força"></meter>
+      ${website ? `<div class="penalty-head-power" hidden>${meterMarkup}</div>` : ''}
+      <div class="penalty-charge"><label class="penalty-spin"><span>Curva</span><input type="range" min="-1" max="1" step=".1" value="0">${website ? '<output>Reta</output>' : ''}</label>${website ? '' : meterMarkup}
       <button type="button">Segure para chutar</button></div>
     </div>
+    ${website ? `<div class="penalty-skill" role="meter" aria-valuemin="0" aria-valuemax="100" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="20" pathLength="100"/></svg><b></b><small></small>
+    </div><div class="penalty-result" aria-hidden="true"><span></span></div><i class="penalty-impact" aria-hidden="true"></i>` : ''}
     <div class="penalty-status" aria-live="polite"></div>`;
   const stick = stage.querySelector('.penalty-stick');
   const knob = stick.firstElementChild;
   const button = stage.querySelector('.penalty-charge button');
   const meter = stage.querySelector('meter');
   const spin = stage.querySelector('input');
+  const spinValue = stage.querySelector('output');
+  const powerHud = stage.querySelector('.penalty-head-power');
+  function paintSpin() {
+    if (!spinValue) return;
+    const value = Number(spin.value);
+    const percent = Math.round(Math.abs(value) * 100);
+    const label = value === 0 ? 'Reta' : `${percent}% ${value < 0 ? 'à esquerda' : 'à direita'}`;
+    spin.setAttribute('aria-valuetext', label);
+    spinValue.value = label;
+    spin.style.setProperty('--curve-position', `${50 + value * 50}%`);
+  }
+  spin.oninput = paintSpin;
+  paintSpin();
   stage.querySelector('.penalty-mesh').setAttribute('d', netMesh());
-  let aim = { x: 0, y: 0 }, aimId = null, charge = null;
+  let aim = { x: 0, y: 0 }, aimId = null, charge = null, chargeAnimation = 0;
   const strength = now => Math.min(1, .16 + (now - charge.start) / 900);
   function paintAim() {
     knob.style.transform = `translate(${aim.x * 16}px,${aim.y * 16}px)`;
@@ -120,27 +139,60 @@ export function makeShootoutView(parent, onPick) {
   function chargeFrame(now) {
     if (!charge) return;
     meter.value = strength(now);
-    requestAnimationFrame(chargeFrame);
+    if (powerHud) {
+      const role = stage.dataset.defending === 'true' ? 'keeper' : 'kicker';
+      const point = stage.avatars?.headProjection(role) ?? (role === 'keeper' ? { x: 50, y: 38 } : { x: 45, y: 68 });
+      powerHud.hidden = false;
+      powerHud.style.setProperty('--power-x', `${clamp(point.x, 12, 88)}%`);
+      powerHud.style.setProperty('--power-y', `${clamp(point.y, 12, 76)}%`);
+      powerHud.style.setProperty('--power', meter.value);
+    }
+    chargeAnimation = requestAnimationFrame(chargeFrame);
   }
   button.onpointerdown = event => {
     if (charge || event.button !== 0) return;
     button.setPointerCapture(event.pointerId);
     charge = { start: performance.now(), id: event.pointerId };
-    requestAnimationFrame(chargeFrame);
+    chargeAnimation = requestAnimationFrame(chargeFrame);
   };
   button.onpointerup = event => {
     if (charge?.id !== event.pointerId) return;
-    const power = strength(performance.now());
-    charge = null;
-    onPick({ ...aim, power, spin: Number(spin.value) });
+    release();
   };
-  button.onpointercancel = button.onlostpointercapture = () => { charge = null; meter.value = 0; };
+  function cancelCharge() {
+    charge = null;
+    cancelAnimationFrame(chargeAnimation);
+    meter.value = 0;
+    if (powerHud) powerHud.hidden = true;
+  }
+  function release() {
+    const power = strength(performance.now());
+    cancelCharge();
+    onPick({ ...aim, power, spin: Number(spin.value) });
+  }
+  button.onpointercancel = button.onlostpointercapture = cancelCharge;
+  if (website) {
+    button.onkeydown = event => {
+      if (!['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      if (charge) return;
+      charge = { start: performance.now(), id: event.key };
+      chargeAnimation = requestAnimationFrame(chargeFrame);
+    };
+    button.onkeyup = event => {
+      if (charge?.id !== event.key) return;
+      event.preventDefault();
+      release();
+    };
+    button.onblur = () => { if (typeof charge?.id === 'string') cancelCharge(); };
+  }
   button.onclick = event => { if (event.detail === 0) onPick({ ...aim, power: .65, spin: Number(spin.value) }); };
   stage.resetInput = () => {
-    charge = null;
+    cancelCharge();
     aimId = null;
     aim = { x: 0, y: 0 };
     spin.value = 0;
+    paintSpin();
     paintAim();
     meter.value = 0;
   };
@@ -151,7 +203,7 @@ export function makeShootoutView(parent, onPick) {
     if (stage.isConnected) {
       stage.avatars = avatars;
       paintAim();
-    }
+    } else avatars?.dispose();
   }).catch(() => {
     // Keep the original players if the 3D renderer cannot load.
   });
@@ -169,11 +221,26 @@ export function paintShootout(stage, state, viewerTeam, selected, players = [], 
   const outcomes = { timeout: 'Tempo esgotado', goal: 'Gol!', saved: 'Defesa!', post: 'Na trave!', wide: 'Pra fora!', weak: 'Chute fraco!' };
   const skill = ratings(state.skill?.[viewerTeam]);
   const ownSkill = shooting ? skill.precisao : skill.reflexo;
+  const skillHud = stage.querySelector('.penalty-skill');
+  if (skillHud) {
+    skillHud.hidden = !viewerTeam || state.phase !== 'pick';
+    const label = shooting ? 'Precisão' : 'Reflexo';
+    const signature = label + ownSkill;
+    if (skillHud.dataset.rating !== signature) {
+      skillHud.dataset.rating = signature;
+      skillHud.setAttribute('aria-label', label);
+      skillHud.setAttribute('aria-valuenow', ownSkill);
+      skillHud.style.setProperty('--skill', ownSkill);
+      skillHud.querySelector('b').textContent = ownSkill;
+      skillHud.querySelector('small').textContent = label;
+    }
+    stage.dataset.defending = String(!shooting);
+  }
   const instruction = state.phase === 'finished' ? 'Salvando resultado…'
     : replaying ? (stage.dataset.revealed === String(state.round) ? outcomes[replay.outcome] : 'Cobrança em andamento')
     : !viewerTeam ? `O ${label(state.shooter)} vai cobrar`
     : selected ? 'Aguardando o adversário'
-    : (shooting ? 'Mire e solte para chutar' : 'Mire e solte para saltar') + (ownSkill ? ' · ' + (shooting ? 'Precisão ' : 'Reflexo ') + ownSkill : '');
+    : (shooting ? 'Mire e solte para chutar' : 'Mire e solte para saltar') + (!skillHud && ownSkill ? ' · ' + (shooting ? 'Precisão ' : 'Reflexo ') + ownSkill : '');
   if (status.textContent !== instruction) status.textContent = instruction;
   const command = shooting ? 'Segure para chutar' : 'Segure para saltar';
   const button = options.querySelector('button');
@@ -215,6 +282,12 @@ export function paintShootout(stage, state, viewerTeam, selected, players = [], 
   }));
   if (replaying) replayPenalty(stage, replay, Math.max(0, Date.now() - (state.until - REPLAY_TIME)), () => {
     stage.dataset.revealed = String(state.round);
+    if (skillHud) {
+      const result = stage.querySelector('.penalty-result');
+      result.firstElementChild.textContent = outcomes[replay.outcome];
+      stage.dataset.result = replay.outcome;
+      status.textContent = outcomes[replay.outcome];
+    }
   });
 }
 

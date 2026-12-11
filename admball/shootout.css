@@ -254,3 +254,269 @@
   background: transparent;
   pointer-events: none;
 }
+.penalty-challenge-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin: 22px 0;
+  padding: 16px 18px;
+  border: 1px solid #557c82;
+  border-radius: 12px;
+  background: #142f48;
+}
+.penalty-challenge-panel h2 { margin: 0; font-size: 1.2rem; }
+.penalty-challenge-panel p { margin: 6px 0 0; color: #c0d4e3; }
+.penalty-challenge-dialog { width: min(640px, calc(100% - 24px)); padding: clamp(12px, 3vw, 24px); color: #f3f7fc; }
+.penalty-challenge-dialog::backdrop { background: #030c1bdd; }
+.penalty-challenge-heading, .penalty-challenge-progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.penalty-challenge-heading h2 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.6rem); }
+.penalty-challenge-progress b, .penalty-ranking b { color: #b9f276; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.penalty-challenge-game { width: min(1000px, calc(100% - 24px)); }
+.penalty-challenge-field:not(:empty) { position: relative; height: clamp(265px, 52dvh, 515px); margin: 12px 0; }
+.penalty-challenge-field > .penalty-stage { inset: 0; border-radius: 10px; --arcade-gold: #ffd477; }
+.penalty-challenge-field .penalty-charge { width: min(45%, 185px); }
+.penalty-challenge-field .penalty-stick { width: clamp(66px, 17dvh, 125px); }
+.penalty-challenge-actions { margin-top: 12px; }
+.penalty-challenge-message:empty { display: none; }
+.penalty-ranking { display: grid; gap: 0; margin: 12px 0 0; padding-left: 1.65em; }
+.penalty-ranking li { border-top: 1px solid #38516b; padding: 10px 0 10px 5px; }
+.penalty-ranking li::marker { color: #afc4d6; font-variant-numeric: tabular-nums; }
+.penalty-ranking li > * { display: inline-block; vertical-align: middle; }
+.penalty-ranking-avatar, .penalty-ranking-crest { width: 33px; height: 36px; object-fit: contain; }
+.penalty-ranking-avatar { overflow: hidden; line-height: 36px; text-align: center; background: #214363; border-radius: 6px; }
+.penalty-ranking-avatar img { width: 100%; height: 100%; object-fit: contain; }
+.penalty-ranking-player { width: calc(100% - 150px); padding: 0 6px; overflow-wrap: anywhere; }
+.penalty-ranking-player time { display: block; color: #c0d4e3; font-size: .75rem; }
+.penalty-website .penalty-status {
+  top: 8px;
+  max-width: 64%;
+  padding: 5px 10px;
+  font-size: clamp(11px, 2.6vw, 16px);
+}
+.penalty-website[data-result] .penalty-status {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.penalty-website .penalty-spin:not([hidden]) {
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  padding: 7px 10px 1px;
+  color: #f2f7fc;
+  background: #0b2138ed;
+  border: 1px solid #8dacc97d;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.penalty-website .penalty-spin output {
+  grid-area: 1 / 2;
+  color: #ffda8c;
+  font-size: 11px;
+  text-align: right;
+}
+.penalty-website .penalty-spin input {
+  display: block;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+}
+.penalty-website .penalty-spin input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), #eff6ff calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(90deg, #536e88 0 var(--curve-position), #2c4862 var(--curve-position) 100%);
+}
+.penalty-website .penalty-spin input::-moz-range-track {
+  height: 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #536e88 0 var(--curve-position), #2c4862 var(--curve-position) 100%);
+}
+.penalty-website .penalty-spin input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 2px solid #fff2bc;
+  border-radius: 50%;
+  background: #edba57;
+}
+.penalty-website .penalty-spin input::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #fff2bc;
+  border-radius: 50%;
+  background: #edba57;
+}
+.penalty-website .penalty-charge { width: min(43%, 214px); }
+.penalty-head-power:not([hidden]) {
+  position: absolute;
+  left: var(--power-x, 45%);
+  top: var(--power-y, 66%);
+  width: clamp(64px, 13vw, 125px);
+  height: 11px;
+  transform: translate(-50%, -100%);
+  border: 2px solid #ecf6ff;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0b1e30;
+  box-shadow: 0 3px 9px #081523b0;
+}
+.penalty-head-power meter { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.penalty-head-power::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(var(--power, 0));
+  background: linear-gradient(90deg, #99ee96, #ffe291 68%, #ff927b);
+  border-radius: inherit;
+}
+.penalty-skill:not([hidden]) {
+  position: absolute;
+  z-index: 4;
+  top: clamp(40px, 9%, 62px);
+  right: clamp(10px, 2vw, 22px);
+  display: grid;
+  grid-template: 1fr auto / 1fr;
+  justify-items: center;
+  align-items: center;
+  width: clamp(54px, 9vw, 68px);
+  color: #f3faff;
+  pointer-events: none;
+}
+.penalty-skill svg { grid-area: 1 / 1; display: block; width: 100%; border-radius: 50%; background: #0b2138ed; }
+.penalty-skill circle { fill: none; stroke: #526a82; stroke-width: 3; }
+.penalty-skill circle + circle {
+  stroke: #b9f276;
+  stroke-linecap: round;
+  stroke-dasharray: var(--skill) 100;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+.penalty-skill b { grid-area: 1 / 1; font-size: clamp(17px, 3vw, 23px); font-variant-numeric: tabular-nums; }
+.penalty-skill small { margin-top: 4px; border-radius: 5px; padding: 2px 5px; background: #0b2138ed; font-weight: 800; }
+.penalty-result {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: none;
+  place-items: start center;
+  padding-top: clamp(34px, 15%, 100px);
+  pointer-events: none;
+}
+.penalty-website[data-result] .penalty-result {
+  display: grid;
+  color: #f1f7ff;
+  background: radial-gradient(ellipse at 50% 10%, var(--result-flash, #132f4978), transparent 62%);
+  animation: penalty-result-light .55s ease-out both;
+}
+.penalty-website[data-result] .penalty-result span {
+  padding: .28em .7em;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: #081b2deb;
+  color: var(--result-color, #f1f7ff);
+  box-shadow: 0 10px 26px #020b1d9c;
+  font-size: clamp(24px, 6vw, 58px);
+  font-weight: 950;
+  line-height: 1.1;
+  animation: penalty-result-enter .46s cubic-bezier(.16, 1, .3, 1) both;
+}
+.penalty-website[data-result="goal"] { --result-color: #c5fb97; --result-flash: #83d98758; }
+.penalty-website[data-result="saved"] { --result-color: #a4ddff; --result-flash: #488fc662; }
+.penalty-website[data-result="post"] { --result-color: #ffd384; --result-flash: #dd8b2962; }
+.penalty-website[data-result="wide"], .penalty-website[data-result="weak"] { --result-color: #ffb3a5; --result-flash: #a64f4d64; }
+.penalty-website[data-result="goal"] .penalty-result span { animation-name: penalty-result-goal; }
+.penalty-website[data-result="saved"] .penalty-result span { animation-name: penalty-result-save; }
+.penalty-website[data-result="post"] .penalty-result span { animation-name: penalty-result-post; }
+.penalty-website[data-result="wide"] .penalty-result span { animation-name: penalty-result-wide; }
+.penalty-impact[data-kind] {
+  position: absolute;
+  z-index: 4;
+  width: 32px;
+  aspect-ratio: 1;
+  border: 3px solid #ffd384;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: penalty-impact-ring .5s ease-out both;
+}
+.penalty-impact[data-kind="saved"] { border-color: #a4ddff; }
+@keyframes penalty-result-light { from { opacity: .35 } to { opacity: 1 } }
+@keyframes penalty-result-enter { from { opacity: 0; transform: translateY(12px) scale(.79); } }
+@keyframes penalty-result-goal {
+  from { opacity: 0; transform: translateY(14px) scale(.72); }
+  55% { opacity: 1; transform: translateY(-2px) scale(1.08); }
+}
+@keyframes penalty-result-save {
+  from { opacity: 0; transform: translateY(-12px) scaleY(.78); }
+  60% { opacity: 1; transform: translateY(2px); }
+}
+@keyframes penalty-result-post {
+  from { opacity: 0; transform: translateX(-10px); }
+  30% { opacity: 1; transform: translateX(5px); }
+  60% { transform: translateX(-2px); }
+}
+@keyframes penalty-result-wide { from { opacity: 0; transform: translateX(26px); } }
+@keyframes penalty-impact-ring {
+  from { transform: translate(-50%, -50%) scale(.35); }
+  to { transform: translate(-50%, -50%) scale(2.25); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .penalty-website[data-result] .penalty-result,
+  .penalty-website[data-result] .penalty-result span { animation: none; }
+}
+
+.game.has-website-penalty .game-topbar { grid-template-columns: auto minmax(0, 1fr); }
+.game.has-website-penalty .scoreboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  width: min(100%, 680px);
+  justify-self: center;
+}
+.has-website-penalty .score-side {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: clamp(4px, 1vw, 11px);
+  padding: 5px clamp(5px, 1vw, 10px);
+}
+.has-website-penalty .score-side.red { grid-template-columns: auto auto minmax(0, 1fr); }
+.has-website-penalty .score-team-details { display: contents; }
+.has-website-penalty .score-side.red #penaltyRedAttempts { order: 1; }
+.has-website-penalty .score-side.red #scoreRedIdentity { order: 2; flex-direction: row-reverse; }
+.has-website-penalty :is(#scoreBlueIdentity, #scoreRedIdentity) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.has-website-penalty .score-crest { width: 23px; height: 23px; flex: 0 0 auto; }
+.has-website-penalty .penalty-team-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.has-website-penalty .score-side b { font-size: clamp(14px, 2vw, 20px); }
+.game.has-website-penalty .scoreboard #clock {
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 10px;
+  text-align: center;
+}
+.game.has-website-penalty .scoreboard #clock::before {
+  content: '×' / '';
+  display: block;
+  margin-bottom: 1px;
+  color: #eaf5ff;
+  font-size: 15px;
+}
+@media (max-width: 580px) {
+  .game.has-website-penalty .game-topbar { padding-inline: max(5px, env(safe-area-inset-left)) max(5px, env(safe-area-inset-right)); }
+  .has-website-penalty .score-side { grid-template: auto auto / minmax(0, 1fr) auto; row-gap: 1px; }
+  .has-website-penalty .score-side.red { grid-template-columns: auto minmax(0, 1fr); }
+  .has-website-penalty :is(#scoreBlueIdentity, #scoreRedIdentity) { grid-area: 1 / 1 / 2 / -1; gap: 3px; }
+  .has-website-penalty .score-side.red .penalty-attempts { justify-self: end; }
+  .has-website-penalty .score-crest { width: 18px; height: 18px; }
+  .has-website-penalty .penalty-attempts { gap: 2px; }
+}

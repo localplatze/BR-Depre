@@ -1,5 +1,6 @@
 import { newTicTacToe, playCell, makeTicTacToeView, paintTicTacToe } from './tic-tac-toe.js';
 import { newShootout, resolveShootout, makeShootoutView, paintShootout, paintAttempts } from './shootout.js';
+import { attachPenaltyChallenge } from './penalty-challenge-view.js';
 import { showAvatarPreview } from './avatar-3d/dialog.js';
 import { paintTournamentScreen } from './tournament-view.js';
 import { drawPitch, pitchBounds } from './pitch-render.js';
@@ -74,6 +75,7 @@ async function restoreBrowserSession(user){
 }
 const gameUrl=location.href;
 const penaltyMode = /\/shootout(?:\.html)?\/?$/.test(location.pathname);
+const websitePenalty = penaltyMode && !isNativeWebView && window.self === window.top;
 const ticMode = /\/jogo-da-velha\/?$/.test(location.pathname);
 const duelMode = penaltyMode || ticMode;
 const gameMode = ticMode ? 'tic-tac-toe' : penaltyMode ? 'shootout' : 'football';
@@ -155,10 +157,10 @@ function openTournamentRoom(id) {
 
 function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>FUTEBOL ENTRE AMIGOS</small></div></div></header><section class="welcome"><div class="eyebrow">MINIJOGOS · BR-DEPRESSÃO</div><h1>Partiu pro jogo?</h1><p>Entre com a mesma conta do app para encontrar salas, jogar e acompanhar os resultados.</p></section><form class="login-card" id="browserLogin"><label>Email<input id="loginEmail" type="email" autocomplete="username" placeholder="voce@email.com" required></label><label>Senha<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required></label><button class="primary" type="submit">Entrar e ver salas</button><div class="login-error" role="alert">${esc(root.dataset.error||'')}</div><small>Este acesso é para testar o ADMBall no navegador com sua conta do app.</small></form>`;document.querySelector('#browserLogin').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;button.textContent='Entrando…';root.dataset.error='';try{const credential=await signInWithEmailAndPassword(auth,document.querySelector('#loginEmail').value.trim(),document.querySelector('#loginPassword').value);const fields=['name','customTeamName','shieldUrl','shieldConfig','useCustomShield'];const values=await Promise.all(fields.map(field=>get(ref(db,`users/${credential.user.uid}/${field}`)).then(s=>s.val()).catch(()=>null)));const p=Object.fromEntries(fields.map((field,i)=>[field,values[i]]));connectionState='connecting';identify({uid:credential.user.uid,name:p.name||credential.user.displayName||'Jogador',teamName:p.customTeamName||'Time sem nome',shield:p.useCustomShield&&p.shieldConfig?{config:p.shieldConfig}:{url:p.shieldUrl||p.favoriteTeam?.logo||null}});subscribeRooms()}catch(error){root.dataset.error=error.code==='auth/invalid-credential'?'Email ou senha incorretos.':error.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde um pouco e tente novamente.':'Não foi possível entrar. Confira sua conexão e os dados.';render()}};return}
 if (tournamentView && !ticMode) { renderTournament(); return; }
-root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>${gameName}</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button><button class="tab" id="history">Resultados</button>${!ticMode ? '<button class="tab" id="championships">Campeonatos</button>' : ''}</div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
+root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>${gameName}</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button>${!websitePenalty ? '<button class="tab" id="history">Resultados</button>' : ''}${!ticMode && !websitePenalty ? '<button class="tab" id="championships">Campeonatos</button>' : ''}</div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
 document.querySelector('#useBrowserLogin')?.addEventListener('click',()=>{browserLoginChosen=true;me=null;root.dataset.error='';render()});document.querySelector('#create').onclick=createDialog;
 document.querySelector('#available').onclick=()=>selectRoomTab(false);
-document.querySelector('#history').onclick=()=>selectRoomTab(true);
+document.querySelector('#history')?.addEventListener('click', () => selectRoomTab(true));
 document.querySelector('#championships')?.addEventListener('click', () => navigateTournament('list'));
 if (penaltyMode) {
   const avatarButton = document.createElement('button');
@@ -180,6 +182,10 @@ if (penaltyMode) {
   };
   document.querySelector('#create').before(avatarButton);
 }
+if (websitePenalty) attachPenaltyChallenge(root, {
+  ready: connectionState === 'ready', player: me, esc, shieldMarkup,
+  getIdToken: () => auth.currentUser?.getIdToken(),
+});
 renderRoomPage();
 }
 
@@ -202,13 +208,14 @@ function renderRoomPage() {
   if (!container || !pager) return;
   for (const [id, selected] of [['available', !roomHistory], ['history', roomHistory]]) {
     const button = root.querySelector('#' + id);
+    if (!button) continue;
     button.classList.toggle('active', selected);
     button.setAttribute('aria-pressed', selected);
   }
   if (connectionState !== 'ready') return;
 
   const entries = Object.entries(rooms)
-    .filter(([, room]) => room && !room.tournamentId && matchesMode(room) && (roomHistory ? room.status === 'finished' : room.status !== 'finished' && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
+    .filter(([, room]) => room && !room.tournamentId && matchesMode(room) && (roomHistory ? room.status === 'finished' && !room.temporaryResult : room.status !== 'finished' && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
     .sort(([, a], [, b]) => (b.finishedAt || b.createdAt || 0) - (a.finishedAt || a.createdAt || 0));
   const perPage = innerHeight < 560 || innerWidth < 620 ? 1 : innerHeight < 900 ? 2 : 3;
   const pageCount = Math.max(1, Math.ceil(entries.length / perPage));
@@ -510,7 +517,7 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
     if (next.status === 'finished') {
       stopRoom?.();
       stopRoom = null;
-      cancelRoomDisconnect();
+      if (!next.temporaryResult || next.hostUid !== me.uid) cancelRoomDisconnect();
       closeMatchTransport();
       cancelAnimationFrame(raf);
       raf = 0;
@@ -806,9 +813,17 @@ function updateScoreIdentities() {
     const target = document.getElementById(id);
     const player = roomData.teamSize === 1 ? players.find(member => member.team === team) : null;
     const label = teamLabel(team);
-    const crest = player?.shield ? shieldMarkup(player, 'score-crest') : '';
-    target.innerHTML = crest || label;
-    target.setAttribute('aria-label', player ? player.teamName || player.name || label : label);
+    const name = player?.teamName || player?.name || label;
+    if (websitePenalty) {
+      const signature = JSON.stringify([name, player?.shield]);
+      if (target._scoreIdentity !== signature) {
+        target._scoreIdentity = signature;
+        const crest = player?.shield ? shieldMarkup(player, 'score-crest') : '';
+        target.innerHTML = crest + `<span class="penalty-team-name">${esc(name)}</span>`;
+        target.title = name;
+      }
+    } else target.innerHTML = (player?.shield && shieldMarkup(player, 'score-crest')) || label;
+    target.setAttribute('aria-label', name);
   }
 }
 
@@ -1032,16 +1047,22 @@ async function finishMatch(score) {
       await callTournament('finish', { id: tournamentId, roomId: id, score: state.score, attempts });
       return;
     }
-    if (roomDisconnect?.id === id) await cancelRoomDisconnect();
+    if (!websitePenalty && roomDisconnect?.id === id) await cancelRoomDisconnect();
     const result = await runTransaction(ref(db, `admball/rooms/${id}`), current => {
       if (current?.hostUid !== uid || current.status !== 'playing') return;
       const roster = Object.values(current.players || {}).filter(player => !player.spectator);
       const resultTeams = Object.fromEntries(['blue', 'red'].map(team => [
         team, roster.filter(player => player.team === team).map(player => player.name || 'Jogador'),
       ]));
-      return { ...current, status: 'finished', finishedAt, state, resultTeams };
+      return { ...current, status: 'finished', finishedAt, state, resultTeams, ...(websitePenalty ? { temporaryResult: true } : {}) };
     }, { applyLocally: false });
-    if (result.committed) void remove(ref(db, `admball/signals/${id}`)).catch(console.warn);
+    if (result.committed) {
+      await remove(ref(db, `admball/signals/${id}`)).catch(console.warn);
+      if (websitePenalty) {
+        await remove(ref(db, `admball/rooms/${id}`));
+        if (roomDisconnect?.id === id) await cancelRoomDisconnect();
+      }
+    }
   } catch (error) {
     if (roomId === id && roomData?.status === 'playing') {
       finishRetryAfter = Date.now() + 2000;
@@ -1142,7 +1163,7 @@ function showMatchResult(match, onReturn) {
 function returnToRoomList() {
   stopRoom?.();
   stopRoom = null;
-  cancelRoomDisconnect();
+  if (!roomData?.temporaryResult || roomData.hostUid !== me.uid) cancelRoomDisconnect();
   closeMatchTransport();
   checkpointAt = 0;
   cancelAnimationFrame(raf);
@@ -1433,6 +1454,7 @@ function showPenaltyGame() {
   const game = document.querySelector('#game');
   game.style.display = 'block';
   game.classList.add('is-penalty', 'is-shootout');
+  game.classList.toggle('has-website-penalty', websitePenalty);
   root.style.display = 'none';
   if (!penaltyStage) penaltyStage = makeShootoutView(game, choice => {
     const player = roomData?.players?.[me.uid], state = roomData?.state;
@@ -1440,7 +1462,7 @@ function showPenaltyGame() {
     const sent = roomData.hostUid === me.uid ? acceptPenaltyPick(player.team, state.round, choice)
       : matchTransport?.send(roomData.hostUid, { type: 'penalty-pick', choice, round: state.round }, true);
     if (sent) selectedPenalty = { round: state.round };
-  });
+  }, { website: websitePenalty });
   updateScoreIdentities();
   if (!raf) {
     setMatchAudio(true);
@@ -1452,17 +1474,18 @@ function penaltyFrame() {
   raf = requestAnimationFrame(penaltyFrame);
   if (!penaltyStage || roomData?.status !== 'playing' || leavingRoom || tournamentWaiting()) return;
   const {state, hostUid, players} = roomData;
-  if (hostUid === me.uid && resolveShootout(state, penaltyChoices)) writeState({});
+  if (hostUid === me.uid && resolveShootout(state, penaltyChoices, Date.now(), websitePenalty)) writeState({});
   if (hostUid === me.uid) syncDuelState(state);
   if (hostUid === me.uid && state.phase === 'finished') void finishMatch(state.score);
-  updateScoreboard(state.score);
   const clock = document.querySelector('#clock');
   const next = state.phase === 'pick' ? Math.max(0, Math.ceil((state.until - Date.now()) / 1000)) + 's' : '—';
   if (clock.textContent !== next) clock.textContent = next;
   const player = players?.[me.uid];
-  paintAttempts(state);
   paintShootout(penaltyStage, state, player && !player.spectator ? player.team : null,
     selectedPenalty?.round === state.round, Object.values(players || {}).filter(p => !p.spectator), avatarImageUrl);
+  if (websitePenalty && state.phase === 'replay' && penaltyStage.dataset.revealed !== String(state.round)) return;
+  updateScoreboard(state.score);
+  paintAttempts(state);
 }
 
 let pendingTic = null;

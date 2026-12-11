@@ -447,6 +447,16 @@ export async function attachShootoutScene(stage) {
   }
   return {
     aimProjection,
+    headProjection(role) {
+      const actor = actors.get(role);
+      if (disposed || !actor) return null;
+      const head = actor.joints.head;
+      const point = head
+        ? head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, .29, 0))
+        : actor.root.localToWorld(new THREE.Vector3(0, 2, 0));
+      point.project(camera);
+      return { x: (point.x + 1) * 50, y: (1 - point.y) * 50 };
+    },
     update(role, player, team) { if (!disposed) update(role, player, team); },
     rest() { if (!disposed) { frame = undefined; draw(); } },
     replay(time, runUp, replay) {
