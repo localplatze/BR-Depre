@@ -1,15 +1,19 @@
 import { TROPHIES } from './ranking.js';
+import { menuIcon } from './menu-icons.js';
 
 export function mountRanking(container, { getToken, identity, escape, onBack }) {
   let scope = 'season';
   let request = 0;
   container.innerHTML = `<section class="admball-ranking">
-    <header><button type="button" class="secondary" data-back>Voltar</button><h1>Ranking</h1></header>
-    <p>Partidas entre pessoas · 3 pontos por vitória · 1 por empate</p>
-    <div class="admball-ranking-tabs" aria-label="Período">
-      <button type="button" class="secondary" data-scope="season">Temporada</button>
-      <button type="button" class="secondary" data-scope="all">Geral</button>
-    </div>
+    <button type="button" class="secondary ranking-back" data-back>‹ Voltar</button>
+    <header class="ranking-heading">
+      <div class="ranking-title"><span class="football-social-icon">${menuIcon('trophy')}</span>
+        <div><h1>Ranking</h1><p>3 pontos por vitória · 1 por empate</p></div></div>
+      <div class="admball-ranking-tabs" aria-label="Período">
+        <button type="button" class="secondary" data-scope="season">Temporada</button>
+        <button type="button" class="secondary" data-scope="all">Geral</button>
+      </div>
+    </header>
     <p data-status role="status"></p>
     <div data-ranking-results></div>
   </section>`;
@@ -60,17 +64,21 @@ export function mountRanking(container, { getToken, identity, escape, onBack }) 
       if (current !== request || !results.isConnected) return;
       status.textContent = scope === 'season' ? `Temporada ${data.year}` : 'Todas as temporadas';
       if (!data.rows.length) {
-        results.textContent = 'Ainda não há partidas entre pessoas neste período.';
+        results.innerHTML = `<div class="ranking-empty">${menuIcon('trophy')}<p>Ainda não há partidas entre pessoas neste período.</p></div>`;
         return;
       }
       results.innerHTML = `
-        ${data.mine ? `<button type="button" class="secondary" data-my-stats>Minha posição: ${data.mine.position}º · ${data.mine.points} pts</button>` : ''}
+        ${data.mine ? `<button type="button" class="secondary ranking-mine" data-my-stats>
+          <span>Minha posição</span><strong>${data.mine.position}º</strong><span>${data.mine.points} pts</span>
+          ${menuIcon('arrow')}</button>` : ''}
+        <div class="ranking-table">
         <table>
           <thead><tr><th scope="col">Pos.</th><th scope="col">Jogador</th><th scope="col">Pontos</th><th scope="col">Troféus</th></tr></thead>
-          <tbody>${data.rows.map((player, index) => `<tr><td>${player.position}º</td>
+          <tbody>${data.rows.map((player, index) => `<tr><td><span class="ranking-position${player.position <= 3 ? ' podium-' + player.position : ''}">${player.position}º</span></td>
             <td><button type="button" data-profile="${index}">${identity(player)} ${escape(player.name)}</button></td>
-            <td>${player.points}</td><td>${player.trophies.length}</td></tr>`).join('')}</tbody>
+            <td class="ranking-points">${player.points}</td><td>${player.trophies.length}</td></tr>`).join('')}</tbody>
         </table>
+        </div>
         ${data.pages > 1 ? `<nav aria-label="Páginas do ranking">
           <button type="button" class="secondary" data-page="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>Anterior</button>
           <span>${data.page} de ${data.pages}</span>

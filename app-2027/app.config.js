@@ -6,6 +6,6 @@ export default ({ config }) => ({
   },
   ios: {
     ...config.ios,
-    bundleIdentifier: process.env.IOS_BUNDLE_IDENTIFIER || config.ios?.bundleIdentifier || 'com.platze.brdadepre',
+    bundleIdentifier: process.env.IOS_BUNDLE_IDENTIFIER || config.ios?.bundleIdentifier,
   },
 });

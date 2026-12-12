@@ -235,6 +235,7 @@
             background: linear-gradient(180deg, #f5f8f6 0%, #eef4f0 100%);
             padding: 28px;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
             border-left: 1px solid rgba(8, 28, 20, 0.06);
@@ -244,6 +245,24 @@
             width: 100%;
             max-width: 380px;
         }
+
+        .legal-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px 16px;
+            margin-top: 20px;
+            color: #587065;
+            font-size: 0.76rem;
+        }
+
+        .legal-links a {
+            color: #155934;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .legal-links a:hover { text-decoration: underline; }
 
         .form-card {
             background: var(--panel);
@@ -938,6 +957,11 @@
                     </div>
                 </div>
             </div>
+            <nav class="legal-links" aria-label="Ajuda e informações legais">
+                <a href="/suporte">Suporte</a>
+                <a href="/privacidade">Privacidade</a>
+                <a href="/termos-de-uso">Termos de uso</a>
+            </nav>
         </div>
     </div>
 </div>

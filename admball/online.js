@@ -13,6 +13,7 @@ import { createControlSettings } from './control-settings.js';
 import { startSocial } from './social.js';
 import { activeLineup, humanResult, rulesSignature, sameLineup } from './human-result.js';
 import { mountRanking } from './ranking-view.js';
+import { menuIcon } from './menu-icons.js';
 import { courtQueue, rotateCourt } from './king-court.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithCustomToken, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -337,7 +338,12 @@ function refreshSocialControls() {
   if (!social) return;
   const inbox = root.querySelector('#footballInvites');
   const count = social.receivedInvites().length;
-  if (inbox) inbox.textContent = count ? `Convites (${count})` : 'Convites';
+  if (inbox) {
+    const badge = inbox.querySelector('.entry-invite-count');
+    badge.textContent = count;
+    badge.hidden = !count;
+    inbox.setAttribute('aria-label', count ? `Convites, ${count} pendentes` : 'Convites');
+  }
   if (inbox && openInvitesFromPush && social.inboxReady) {
     openInvitesFromPush = false;
     openSocialDialog();
@@ -348,28 +354,37 @@ function refreshSocialControls() {
   const avatars = players.slice(0, 8).map(player => {
     const appearance = player.avatarSvg ? player : Object.values(rooms)
       .map(room => room.players?.[player.uid]).find(member => member?.avatarSvg || member?.shield) || player;
-    return `<span title="${esc(player.name)}">${playerIdentityMarkup(appearance, 'room-player-art')}</span>`;
+    return `<span class="entry-online-avatar" title="${esc(player.name)}">${playerIdentityMarkup(appearance, 'room-player-art')}</span>`;
   }).join('');
   target.innerHTML = social.ready
-    ? `<span>${players.length} ${players.length === 1 ? 'jogador online' : 'jogadores online'}</span>
-      <div class="football-entry-avatars">${avatars}</div>`
+    ? `<span class="entry-online-label"><i aria-hidden="true"></i>${players.length} ${players.length === 1 ? 'jogador online' : 'jogadores online'}</span>
+      ${avatars ? `<div class="football-entry-avatars">${avatars}</div>` : ''}`
     : '<span>Presença indisponível</span>';
 }
 
 function openSocialDialog(send = false) {
   if (!social || document.querySelector('#footballSocialDialog')) return;
+  const opener = document.activeElement;
   const session = social;
   const id = roomId;
   const dialog = document.createElement('dialog');
   dialog.id = 'footballSocialDialog';
-  dialog.className = 'solo-field-dialog football-room-dialog';
-  dialog.innerHTML = `<form method="dialog"><h2>${send ? 'Convidar jogadores' : 'Convites'}</h2>
-    ${send ? '' : '<label><input type="checkbox" id="invitesAvailable"> Disponível para receber convites</label>'}
+  dialog.className = 'solo-field-dialog football-room-dialog football-social-dialog';
+  dialog.setAttribute('aria-labelledby', 'footballSocialTitle');
+  dialog.innerHTML = `<form method="dialog"><header class="football-social-header">
+      <span class="football-social-icon">${menuIcon('mail')}</span>
+      <h2 id="footballSocialTitle">${send ? 'Convidar jogadores' : 'Convites'}</h2>
+      <button class="secondary" value="close" aria-label="Fechar convites">×</button>
+    </header>
+    ${send ? '' : '<label class="football-social-availability"><input type="checkbox" id="invitesAvailable"> Disponível para receber convites</label>'}
     ${!send && isNativeWebView && me.pushSupported ? '<button type="button" class="secondary" id="enablePush">Ativar avisos no celular</button>' : ''}
     <section class="social-list" aria-label="${send ? 'Jogadores disponíveis' : 'Convites recebidos'}"></section>
     <p role="status"></p><div><button class="secondary">Fechar</button></div></form>`;
   const list = dialog.querySelector('.social-list');
   const status = dialog.querySelector('[role=status]');
+  const showEmpty = () => {
+    if (!list.children.length) list.innerHTML = `<p class="football-social-empty">${send ? 'Nenhum jogador disponível agora.' : 'Nenhum convite pendente.'}</p>`;
+  };
   const availability = dialog.querySelector('#invitesAvailable');
   dialog.querySelector('#enablePush')?.addEventListener('click', () => {
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ADMBALL_ENABLE_PUSH' }));
@@ -412,11 +427,11 @@ function openSocialDialog(send = false) {
   } else {
     for (const invite of session.receivedInvites()) {
       const row = document.createElement('article');
-      row.innerHTML = `<span>${esc(invite.senderName)} convidou você</span>
+      row.innerHTML = `<span class="football-social-icon">${menuIcon('mail')}</span><span><strong>${esc(invite.senderName)}</strong><small>Convidou você para jogar</small></span>
         <button type="button" class="primary">Aceitar</button><button type="button" class="secondary">Recusar</button>`;
       const [accept, decline] = row.querySelectorAll('button');
       decline.onclick = async () => {
-        try { await session.dismiss(invite.sender); row.remove(); }
+        try { await session.dismiss(invite.sender); row.remove(); showEmpty(); }
         catch { status.textContent = 'Não foi possível recusar o convite.'; }
       };
       accept.onclick = async () => {
@@ -446,8 +461,11 @@ function openSocialDialog(send = false) {
       list.append(row);
     }
   }
-  if (!list.children.length) list.textContent = send ? 'Nenhum jogador disponível agora.' : 'Nenhum convite pendente.';
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  showEmpty();
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (opener?.isConnected) opener.focus();
+  }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
 }
@@ -464,25 +482,31 @@ function renderFootballEntry() {
   const current = root.querySelector('[data-football-entry]');
   if (current?.dataset.footballEntry !== footballEntry) {
     const home = footballEntry === 'home';
+    const action = (id, icon, title, description, variant) => `<button type="button" class="entry-play entry-play-${variant}" id="${id}">
+      <span class="entry-play-icon">${menuIcon(icon)}</span><span class="entry-play-copy"><strong>${title}</strong>
+      <small>${description}</small></span><span class="entry-play-arrow">${menuIcon('arrow')}</span></button>`;
     root.innerHTML = `<section class="football-entry" data-football-entry="${footballEntry}">
       <div class="football-entry-info">
-        <div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong></div></div>
+        <div class="entry-wordmark">ADM<span>Ball</span></div>
         ${home ? '' : '<button class="secondary" id="footballBack">Voltar</button>'}
-        <h1>${home ? 'Bora jogar?' : 'Jogar online'}</h1>
+        <div class="entry-intro"><h1>${home ? 'Bora jogar?' : 'Jogar online'}</h1>
+        <p>${home ? 'Escolha como vai ser a partida.' : 'Procure uma partida ou entre numa sala.'}</p></div>
         <div id="footballPlayers"></div>
-        <button class="secondary" id="footballInvites">Convites</button>
-        <button class="secondary" id="footballRanking">Ranking</button>
+        <nav class="entry-shortcuts" aria-label="Atalhos">
+          <button type="button" class="entry-shortcut" id="footballInvites">${menuIcon('mail')}<span>Convites</span><b class="entry-invite-count" hidden></b></button>
+          <button type="button" class="entry-shortcut" id="footballRanking">${menuIcon('trophy')}<span>Ranking</span></button>
+        </nav>
       </div>
       <div class="football-entry-field" aria-hidden="true"></div>
       <nav class="football-entry-actions" aria-label="Opções de jogo">
         ${home ? `
-          <button class="secondary" id="footballSolo">Jogar sozinho</button>
-          <button class="primary" id="footballOnline">Jogar online</button>
-          <button class="secondary" id="footballCreate">Criar sala</button>
+          ${action('footballSolo', 'player', 'Jogar sozinho', 'Escolha as regras', 'lime')}
+          ${action('footballOnline', 'players', 'Jogar online', 'Encontrar jogadores', 'cyan')}
+          ${action('footballCreate', 'plus', 'Criar sala', 'Jogue com seu grupo', 'blue')}
         ` : `
-          <button class="primary" id="footballQuick">Partida rápida<small>Duelo 1 × 1</small></button>
-          <button class="secondary" id="footballRooms">Encontrar sala<small>Entre ou assista</small></button>
-          <button class="secondary" id="footballPrivate">Entrar com código</button>
+          ${action('footballQuick', 'players', 'Partida rápida', 'Duelo 1 × 1', 'lime')}
+          ${action('footballRooms', 'player', 'Encontrar sala', 'Entre ou assista', 'cyan')}
+          ${action('footballPrivate', 'key', 'Entrar com código', 'Acesse uma sala privada', 'blue')}
           <p id="footballQuickStatus" role="status"></p>
         `}
       </nav>

@@ -7,6 +7,18 @@
     {
       "source": "/admball/jogo-da-velha",
       "destination": "/admball/index.html"
+    },
+    {
+      "source": "/suporte",
+      "destination": "/suporte.html"
+    },
+    {
+      "source": "/privacidade",
+      "destination": "/privacidade.html"
+    },
+    {
+      "source": "/termos-de-uso",
+      "destination": "/termos-de-uso.html"
     }
   ]
 }

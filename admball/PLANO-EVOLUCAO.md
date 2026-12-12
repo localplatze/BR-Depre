@@ -115,7 +115,8 @@ A tela de criação e o lobby estão integrados ao jogo. O acesso é escolhido n
 - [x] Registrar dispositivos no Expo e enviar avisos pelo Vercel. O toque abre a caixa de convites.
 - [x] Pedir permissão de notificações na primeira abertura do app com a conta conectada, quando o aparelho ainda não tem uma decisão registrada.
 - [x] Configurar FCM v1 no EAS para Android e cadastrar o `google-services.json` como arquivo `GOOGLE_SERVICES_JSON` nos ambientes `development`, `preview` e `production`.
-- [x] Criar e vincular a chave APNs no EAS ao app iOS com Bundle ID `com.platze.brdadepre`.
+- [x] Criar a chave APNs da equipe Apple no EAS.
+- [ ] Vincular a chave APNs e o perfil de distribuição ao novo Bundle ID iOS `com.platze.bdd`.
 - [x] Autorizar o acesso à sala privada no Firebase antes de iniciar a conexão WebRTC.
 - [ ] Aplicar regras e publicar `/api/admball-push` junto com o site.
 - [ ] Validar presença, convites e salas com duas contas após a publicação, incluindo a entrada autorizada e a conexão WebRTC.

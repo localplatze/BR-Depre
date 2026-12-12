@@ -952,6 +952,26 @@
             border-top: 1px solid rgba(255, 255, 255, 0.05);
         }
 
+        .sidebar-legal-links {
+            display: grid;
+            gap: 5px;
+            margin-bottom: 12px;
+        }
+
+        .sidebar-legal-links a {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-height: 36px;
+            padding: 0.4rem 0.65rem;
+            border-radius: 0.6rem;
+            color: var(--text-secondary);
+            font-size: 0.83rem;
+            text-decoration: none;
+        }
+
+        .sidebar-legal-links a:hover { color: var(--primary); background: rgba(16, 185, 129, 0.08); }
+
         .logout-btn {
             width: 100%;
             background: rgba(239, 68, 68, 0.08);
@@ -1937,6 +1957,11 @@
             <a href="admin.html" id="admin-sidebar-link" style="display: none;"><i class="fas fa-crown"></i> Admin</a>
         </nav>
         <div class="sidebar-footer">
+            <nav class="sidebar-legal-links" aria-label="Ajuda e informações legais">
+                <a href="/suporte"><i class="fas fa-circle-question" aria-hidden="true"></i> Ajuda e suporte</a>
+                <a href="/privacidade"><i class="fas fa-shield-alt" aria-hidden="true"></i> Privacidade</a>
+                <a href="/termos-de-uso"><i class="fas fa-file-alt" aria-hidden="true"></i> Termos de uso</a>
+            </nav>
             <button class="logout-btn" id="sidebar-logout"><i class="fas fa-sign-out-alt"></i> Sair</button>
         </div>
     </div>
