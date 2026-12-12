@@ -8,6 +8,7 @@ import { database, get, onValue, ref } from '../services/firebaseDatabase';
 import { makeTeamInitials } from '../components/IdentityArt';
 import { normalizeAvatarConfig } from '../components/avatar-engine/config';
 import { avatarXml } from '../components/avatar-engine/Avatar';
+import { registerAdmballPush } from '../services/admballPush';
 
 const GAME_URL = 'https://brdadepre.vercel.app/admball';
 const PROFILE_FIELDS = ['name', 'customTeamName', 'team', 'teamId', 'teamImage', 'favoriteTeam', 'shieldUrl', 'shieldConfig', 'customShield', 'useCustomShield', 'avatarConfig'];
@@ -26,9 +27,9 @@ function receiveWebAuthLog(message) {
 
 export default function AdmballScreen() {
   const router = useRouter();
-  const { mode } = useLocalSearchParams();
+  const { mode, invites } = useLocalSearchParams();
   const route = mode === 'tic-tac-toe' ? 'jogo-da-velha' : mode === 'shootout' ? 'shootout' : '';
-  const gameUrl = route ? `${GAME_URL}/${route}` : GAME_URL;
+  const gameUrl = route ? `${GAME_URL}/${route}` : invites ? `${GAME_URL}?invites=${encodeURIComponent(String(invites))}` : GAME_URL;
   const gameTitle = mode === 'tic-tac-toe' ? 'Jogo da Velha' : mode === 'shootout' ? 'Duelo de Pênaltis' : 'ADMBall';
   const webView = useRef(null);
   const identitySendInFlight = useRef(null);
@@ -109,6 +110,7 @@ export default function AdmballScreen() {
             teamName: currentProfile.customTeamName || 'Time sem nome',
             shield: { ...customCrest, initials: makeTeamInitials(currentProfile.customTeamName || currentProfile.name || 'FC') },
             avatarSvg,
+            pushSupported: true,
           },
         }));
         logAdmballAuth('identity_posted_to_webview', { webviewReady: true });
@@ -125,6 +127,14 @@ export default function AdmballScreen() {
       const message = JSON.parse(event.nativeEvent.data || '{}');
       if (receiveWebAuthLog(message)) return;
       if (message.type === 'ADMBALL_REQUEST_IDENTITY') { logAdmballAuth('identity_request_received'); sendIdentity(); }
+      if (message.type === 'ADMBALL_ENABLE_PUSH' && Platform.OS !== 'web') {
+        void registerAdmballPush(auth.currentUser, true).then(result => {
+          const copy = result === 'registered' ? 'Você pode receber convites neste aparelho.'
+            : result === 'denied' ? 'Permita notificações nas configurações do aparelho para receber convites.'
+            : 'Abra uma versão do app com suporte a notificações.';
+          Alert.alert('Convites do ADMBall', copy);
+        }).catch(() => Alert.alert('Convites do ADMBall', 'Não foi possível ativar as notificações agora.'));
+      }
       if (message.type === 'ADMBALL_EXIT') { logAdmballAuth('webview_exit_requested'); router.back(); }
     } catch { /* Mensagem desconhecida da página. */ }
   };
@@ -146,7 +156,8 @@ export default function AdmballScreen() {
       onError={(event) => { logAdmballAuth('webview_load_error', { errorCode: event.nativeEvent?.code || 'unknown' }); setLoading(false); setFailed(true); }}
       onHttpError={(event) => { logAdmballAuth('webview_http_error', { status: event.nativeEvent?.statusCode || 0 }); setLoading(false); setFailed(true); }}
       onMessage={onMessage}
-      onShouldStartLoadWithRequest={(request) => request.url === GAME_URL || request.url.startsWith(`${GAME_URL}/`)}
+      onShouldStartLoadWithRequest={(request) =>
+        request.url === GAME_URL || request.url.startsWith(`${GAME_URL}/`) || request.url.startsWith(`${GAME_URL}?`)}
     />}
     {Platform.OS === 'web' && <iframe title={gameTitle} src={gameUrl} style={{ width: '100%', height: '100%', border: 0 }} />}
     {loading && Platform.OS !== 'web' && <View style={styles.overlay}><ActivityIndicator color="#b9f276" /><Text style={styles.muted}>Abrindo o campo…</Text></View>}

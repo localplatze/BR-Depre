@@ -39,7 +39,7 @@ const PIX_KEY_TYPES = [['cpf', 'CPF'], ['email', 'E-mail'], ['phone', 'Telefone'
 const DEFAULT_SHIELD = { shape: 'ogival', pattern: 'v-stripes', colorPrimary: '#0A8058', colorSecondary: '#0B365B', colorTertiary: '#F2C94C', colorBorder: '#F2C94C', colorIcon: '#FFFFFF', colorText: '#08182D', selectedIcon: 'soccer', showAbbr: true };
 const shieldShapes = [['ogival', 'Clássico'], ['english', 'Inglês'], ['french', 'Francês'], ['portuguese', 'Português'], ['fortress', 'Muralha'], ['scalloped', 'Recortado'], ['round', 'Redondo'], ['diamond', 'Losango'], ['retro', 'Retrô'], ['crown', 'Coroa'], ['hexagon', 'Hexagonal'], ['spanish', 'Ibérico'], ['square', 'Quadrado'], ['pennant', 'Flâmula'], ['oval', 'Oval'], ['winged', 'Alado']];
 const shieldPatterns = [['v-stripes', 'Verticais'], ['h-stripes', 'Horizontais'], ['diagonal', 'Faixa direita'], ['diagonal_inv', 'Faixa esquerda'], ['sash', 'Faixa cruzada'], ['central', 'Faixa central'], ['halves', 'Metades'], ['quarters', 'Quadros'], ['quarters-alt', 'Quadros diagonais'], ['checkerboard', 'Xadrez'], ['chevron', 'Chevron'], ['cross', 'Cruz'], ['pinstripes', 'Finos'], ['hoops', 'Aros'], ['tricolor', 'Tricolor'], ['solid', 'Liso']];
-const shieldIcons = [['soccer', 'Bola'], ['trophy', 'Taça'], ['crown', 'Coroa'], ['lightning-bolt', 'Raio'], ['fire', 'Chama'], ['star', 'Estrela'], ['anchor', 'Âncora'], ['shield-star', 'Escudo'], ['whistle', 'Apito'], ['shoe-cleat', 'Chuteira'], ['flag-checkered', 'Bandeira'], ['feather', 'Pena'], ['bird', 'Ave'], ['owl', 'Coruja'], ['dog-side', 'Cão'], ['cat', 'Felino'], ['horse-variant', 'Cavalo'], ['snake', 'Serpente'], ['swords', 'Espadas'], ['dragon', 'Dragão'], ['gem', 'Diamante'], ['rocket', 'Foguete'], ['water', 'Ondas'], ['boxing', 'Luva de boxe'], ['soccer-field', 'Campo'], ['football-helmet', 'Capacete'], ['medal', 'Medalha'], ['shield-crown', 'Escudo real'], ['paw', 'Pata'], ['bullseye', 'Alvo'], ['skull', 'Caveira']];
+const shieldIcons = [['soccer', 'Bola'], ['trophy', 'Taça'], ['crown', 'Coroa'], ['lightning-bolt', 'Raio'], ['fire', 'Chama'], ['star', 'Estrela'], ['anchor', 'Âncora'], ['shield-star', 'Escudo'], ['whistle', 'Apito'], ['shoe-cleat', 'Chuteira'], ['flag-checkered', 'Bandeira'], ['feather', 'Pena'], ['bird', 'Ave'], ['owl', 'Coruja'], ['dog-side', 'Cão'], ['cat', 'Felino'], ['horse-variant', 'Cavalo'], ['snake', 'Serpente'], ['swords', 'Espadas'], ['dragon', 'Dragão'], ['pyramid', 'Pirâmide egípcia'], ['gem', 'Diamante'], ['rocket', 'Foguete'], ['water', 'Ondas'], ['boxing', 'Luva de boxe'], ['soccer-field', 'Campo'], ['football-helmet', 'Capacete'], ['medal', 'Medalha'], ['shield-crown', 'Escudo real'], ['paw', 'Pata'], ['bullseye', 'Alvo'], ['skull', 'Caveira']];
 const legacyCrestIconNames = { ball: 'soccer', bolt: 'lightning-bolt', shield: 'shield-star', boot: 'shoe-cleat', flag: 'flag-checkered', eagle: 'feather', lion: 'cat', wolf: 'dog-side', bull: 'bullseye', phoenix: 'fire', laurel: 'medal', goal: 'soccer-field', captain: 'shield-crown' };
 const crestPalette = ['#071A35', '#132542', '#0A4782', '#0B65B3', '#1687D9', '#34B5E5', '#0A8058', '#168B58', '#45B649', '#A6F16A', '#E5B51B', '#F2C94C', '#F28C28', '#D93D3D', '#8E2430', '#743CC1', '#A657C5', '#E9F2F8', '#FFFFFF', '#68788B', '#323B48', '#111111'];
 const trimPalette = ['#F2C94C', '#FFFFFF', '#E9F2F8', '#FF6F61', '#49C6AE', '#111827', '#080B11', '#D9A441', '#BFC9D4', '#7D8EA3', '#08182D'];
@@ -86,7 +86,7 @@ export default function ConfigureProfileScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const requestedEdit = Array.isArray(params.edit) ? params.edit[0] : params.edit;
-  const editSection = requestedEdit === 'avatar' || requestedEdit === 'shield' ? requestedEdit : '';
+  const editSection = ['personal', 'avatar', 'shield'].includes(requestedEdit) ? requestedEdit : '';
   const isEditMode = Boolean(editSection);
   const [step, setStep] = useState(0);
   const [fullName, setFullName] = useState('');
@@ -177,7 +177,7 @@ export default function ConfigureProfileScreen() {
         setAvatarConfig(normalizeAvatarConfig(saved.avatarConfig));
         setAvatarTouched(true);
       }
-      if (isEditMode) setStep(editSection === 'shield' ? 4 : 5);
+      if (isEditMode) setStep(editSection === 'personal' ? 0 : editSection === 'shield' ? 4 : 5);
     } catch {
       setMessage('Não consegui carregar seu perfil e os times. Confira a conexão e tente novamente.');
     } finally {
@@ -192,13 +192,38 @@ export default function ConfigureProfileScreen() {
     setMessage('');
     try {
       const updatedAt = getEpochTimestamp();
+      if (editSection === 'personal') {
+        const normalizedName = fullName.trim().replace(/\s+/g, ' ');
+        if (normalizedName.split(/\s+/).length < 2) {
+          setMessage('Coloque nome e sobrenome para a turma te identificar.');
+          return;
+        }
+        if (!birthDate || !isValidIsoDate(birthDate)) {
+          setMessage('Confira sua data de nascimento.');
+          return;
+        }
+        if (!pixKey.trim() || !isValidPixKey(pixKey, pixKeyType)) {
+          setMessage('Confira sua chave Pix para o tipo selecionado.');
+          return;
+        }
+        await update(ref(database), {
+          [`users/${user.uid}/name`]: normalizedName,
+          [`users/${user.uid}/updatedAt`]: updatedAt,
+          [`privateUsers/${user.uid}/profile/birthDate`]: birthDate,
+          [`privateUsers/${user.uid}/payment/pixKey`]: pixKey.trim(),
+          [`privateUsers/${user.uid}/payment/pixKeyType`]: pixKeyType,
+          [`privateUsers/${user.uid}/payment/updatedAt`]: updatedAt,
+        });
+        router.back();
+        return;
+      }
       const changes = editSection === 'avatar'
         ? { avatarConfig, updatedAt }
         : { shieldConfig: { ...shieldConfig, showAbbr: shieldConfig.showAbbr !== false }, useCustomShield: true, updatedAt };
       await update(ref(database, `users/${user.uid}`), changes);
       router.back();
     } catch {
-      setMessage('Não consegui salvar sua identidade agora. Verifique a conexão e tente novamente.');
+      setMessage(editSection === 'personal' ? 'Não consegui salvar seus dados pessoais agora. Verifique a conexão e tente novamente.' : 'Não consegui salvar sua identidade agora. Verifique a conexão e tente novamente.');
     } finally {
       setBusy(false);
     }
@@ -428,15 +453,15 @@ export default function ConfigureProfileScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topbar}>
           {isEditMode ? <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao perfil" onPress={() => router.back()} style={styles.editBack}><BackArrow /></Pressable> : null}
-          <View style={styles.brand}><CryingBallLogo size={38} animated={false} decorative /><Text style={styles.brandName}>{isEditMode ? 'IDENTIDADE DO JOGADOR' : 'BRASILEIRÃO DA DEPRESSÃO'}</Text></View>
+          <View style={styles.brand}><CryingBallLogo size={38} animated={false} decorative /><Text style={styles.brandName}>{isEditMode ? editSection === 'personal' ? 'DADOS PESSOAIS' : 'IDENTIDADE DO JOGADOR' : 'BRASILEIRÃO DA DEPRESSÃO'}</Text></View>
           {!isEditMode && <Text style={styles.stepCount}>{step + 1} / {STEPS.length}</Text>}
         </View>
         {!isEditMode && <View style={styles.progressTrack}>{STEPS.map((name, index) => <View key={name} style={[styles.progressSegment, index <= step && styles.progressSegmentActive]} />)}</View>}
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={styles.contentScroll} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={styles.stepEyebrow}>{STEPS[step]}</Text>
-            <Text accessibilityRole="header" style={styles.title}>{STEP_TITLES[step]}</Text>
-            <Text style={styles.subtitle}>{isEditMode ? editSection === 'avatar' ? 'Personalize rosto, cabelo, expressão e seu uniforme de jogo.' : 'Ajuste o emblema do seu time e salve para atualizar seu perfil.' : STEP_COPY[step]}</Text>
+            <Text style={styles.stepEyebrow}>{isEditMode && editSection === 'personal' ? 'SEU CADASTRO' : STEPS[step]}</Text>
+            <Text accessibilityRole="header" style={styles.title}>{isEditMode && editSection === 'personal' ? 'Edite suas informações' : STEP_TITLES[step]}</Text>
+            <Text style={styles.subtitle}>{isEditMode ? editSection === 'personal' ? 'Atualize seu nome, nascimento e chave Pix.' : editSection === 'avatar' ? 'Personalize rosto, cabelo, expressão e seu uniforme de jogo.' : 'Ajuste o emblema do seu time e salve para atualizar seu perfil.' : STEP_COPY[step]}</Text>
 
             {step === 0 && <View style={styles.personalFields}>
               <Text style={styles.fieldLabel}>NOME COMPLETO</Text>

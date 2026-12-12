@@ -7,7 +7,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 import { makeTeamInitials, PlayerAvatar, PlayerCrest } from '../components/IdentityArt';
 import { DEFAULT_AVATAR_CONFIG, normalizeAvatarConfig } from '../components/avatar-engine/config';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
-import { database, equalTo, get, onValue, orderByChild, query, ref } from '../services/firebaseDatabase';
+import { database, get, onValue, ref } from '../services/firebaseDatabase';
 import { calculateUserRoundScore, isCompletedRound } from '../utils/restaUm';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
@@ -61,8 +61,8 @@ export default function SuperligaScreen() {
       stops.push(onValue(ref(database, `seasons/${SEASON}/members`), (snapshot) => {
         if (alive) { setSeasonMembers(snapshot.val() || {}); setLoadingMembers(false); }
       }, () => { if (alive) { setError(true); setLoadingMembers(false); } }));
-      stops.push(onValue(query(ref(database, `seasons/${SEASON}/rounds`), orderByChild('status'), equalTo(1)), (snapshot) => {
-        if (alive) setLiveRounds(Object.entries(snapshot.val() || {}).map(([id, round]) => ({ id, ...round })));
+      stops.push(onValue(ref(database, `seasons/${SEASON}/rounds`), (snapshot) => {
+        if (alive) setLiveRounds(Object.entries(snapshot.val() || {}).filter(([, round]) => Number(round?.status) === 1).map(([id, round]) => ({ id, ...round })));
       }, () => { if (alive) setError(true); }));
     });
     return () => {
@@ -427,7 +427,14 @@ function addLiveRoundPoints(rows, round) {
 }
 function compareStandings(a, b) { return b.points - a.points || b.roundPoints - a.roundPoints || a.previousPosition - b.previousPosition; }
 function roundBelongsToPhase(round, phase, configuredStages) {
-  const raw = round.superligaStages ?? round.superligaStage ?? configuredStages?.[round.id];
+  const explicitStage = round.superligaStages ?? round.superligaStage ?? configuredStages?.[round.id];
+  if (explicitStage === undefined || explicitStage === null) {
+    const markedForSuperliga = round.tournaments?.some((item) => String(item).toLowerCase() === 'superliga')
+      || round.tournamentConfig?.superliga === true
+      || round.tournamentConfig?.superliga?.enabled === true;
+    return phase === 'regular' && markedForSuperliga;
+  }
+  const raw = explicitStage;
   const stages = Array.isArray(raw) ? raw : raw ? [raw] : [];
   return stages.includes(phase);
 }

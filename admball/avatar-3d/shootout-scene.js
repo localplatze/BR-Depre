@@ -305,8 +305,8 @@ export async function attachShootoutScene(stage) {
       return;
     }
     if (previous) remove(previous);
-    const colors = { JERSEY: team === 'red' ? '#B63440' : '#126AC2', TRIM: '#E8F3FC', ...config?.colors };
-    const avatar = createAvatar({ ...config, parts: config?.parts ?? [], colors, jerseyNumber: number }, asset, role);
+    const defaultKit = { parts: [], colors: { JERSEY: team === 'red' ? '#B63440' : '#126AC2', TRIM: '#E8F3FC' } };
+    const avatar = createAvatar({ ...(config ?? defaultKit), jerseyNumber: number }, asset, role);
     avatar.root.rotation.y = role === 'kicker' ? Math.PI : 0;
     avatar.root.scale.setScalar(role === 'keeper' ? 1.04 : .98);
     scene.add(avatar.root);

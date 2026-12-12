@@ -1,30 +1,27 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/loaders/GLTFLoader.js';
 import { avatarModel } from './model.js';
+import { makeJerseyTexture } from './jersey-texture.js';
 
-const assetUrl = new URL('./avatar-test.glb', import.meta.url);
+const assetUrl = new URL('./avatar-test.glb?v=2', import.meta.url);
 let blenderGeometry;
 
 export function loadBlenderAvatar() {
   blenderGeometry ??= new GLTFLoader().loadAsync(assetUrl.href).then(({ scene, animations }) => {
-    const head = scene.getObjectByName('head-mesh');
-    const glasses = scene.getObjectByName('glassesL-mesh');
-    if (!head?.isMesh || !glasses?.isMesh) throw new Error('Avatar GLB is missing its mesh templates');
-    const templates = {
-      sphere: head.geometry.clone(),
-      ring: glasses.geometry.clone().applyQuaternion(glasses.quaternion),
-      clips: Object.fromEntries(animations.map(clip => [clip.name, clip])),
-    };
+    const templates = { clips: Object.fromEntries(animations.map(clip => [clip.name, clip])) };
     const geometries = new Set();
     const materials = new Set();
     scene.traverse(node => {
       if (node.isMesh) {
+        const shape = node.userData.avatarShape;
+        if (shape && !templates[shape]) templates[shape] = node.geometry.clone();
         geometries.add(node.geometry);
         materials.add(node.material);
       }
     });
     geometries.forEach(geometry => geometry.dispose());
     materials.forEach(material => material.dispose());
+    if (!templates.face || !templates.shirt || !templates.boot) throw new Error('Avatar GLB is missing its mesh templates');
     return templates;
   }).catch(error => {
     blenderGeometry = undefined;
@@ -33,10 +30,14 @@ export function loadBlenderAvatar() {
   return blenderGeometry;
 }
 
-export function createAvatar(config, geometry) {
-  const { nodes, colors } = avatarModel(config);
+export function createAvatar(config, geometry, role) {
+  const { nodes, colors, appearance } = avatarModel(config, role);
   const materials = Object.fromEntries(Object.entries(colors).map(([key, value]) =>
-    [key, new THREE.MeshStandardMaterial({ color: value, roughness: .78 })]));
+    [key, new THREE.MeshStandardMaterial({ color: value, roughness: key === 'HAIR' ? .81 : .74 })]));
+  materials.SKIN_SHADE.color.multiplyScalar(.62);
+  materials.LIP.color.lerp(new THREE.Color('#91332A'), .35);
+  const jerseyMap = makeJerseyTexture(appearance);
+  const jerseyFabric = new THREE.MeshStandardMaterial({ map: jerseyMap, roughness: .88 });
   const root = new THREE.Group();
   const joints = {};
   for (const node of nodes) {
@@ -47,13 +48,15 @@ export function createAvatar(config, geometry) {
     (joints[node.parent] || root).add(pivot);
     joints[node.name] = pivot;
     if (!node.size) continue;
-    const mesh = new THREE.Mesh(geometry[node.shape], materials[node.material]);
+    const mesh = new THREE.Mesh(geometry[node.shape], node.shape === 'shirt' ? jerseyFabric : materials[node.material]);
     mesh.scale.set(...node.size);
     pivot.add(mesh);
   }
   return {
     root, joints,
     dispose() {
+      jerseyMap.dispose();
+      jerseyFabric.dispose();
       for (const material of Object.values(materials)) material.dispose();
     },
   };
@@ -99,6 +102,12 @@ export function mountAvatar(canvas, config, geometry, angle = .35) {
   fit();
   return {
     draw,
+    focusFace(enabled) {
+      camera.position.set(0, enabled ? 1.68 : 1.21, enabled ? 1.04 : 4.7);
+      camera.lookAt(0, enabled ? 1.65 : 1.1, 0);
+      if (enabled) avatar.root.rotation.y = .24;
+      draw();
+    },
     setConfig,
     get avatar() { return avatar; },
     dispose() {
@@ -110,7 +119,7 @@ export function mountAvatar(canvas, config, geometry, angle = .35) {
   };
 }
 
-export async function mountAvatarPreview(canvas, config, turnButton) {
+export async function mountAvatarPreview(canvas, config, turnButton, detailButton) {
   const geometry = await loadBlenderAvatar();
   if (!canvas.isConnected) return;
   const view = mountAvatar(canvas, config, geometry);
@@ -119,8 +128,17 @@ export async function mountAvatarPreview(canvas, config, turnButton) {
     view.draw();
   };
   turnButton.addEventListener('click', turn);
+  let detail = false;
+  const toggleDetail = () => {
+    detail = !detail;
+    detailButton.textContent = detail ? 'Corpo inteiro' : 'Ver rosto';
+    canvas.setAttribute('aria-label', detail ? 'Detalhe do rosto do avatar' : 'Modelo do avatar de corpo inteiro');
+    view.focusFace(detail);
+  };
+  detailButton.addEventListener('click', toggleDetail);
   return () => {
     turnButton.removeEventListener('click', turn);
+    detailButton.removeEventListener('click', toggleDetail);
     view.dispose();
   };
 }

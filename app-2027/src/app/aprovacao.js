@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { auth, onAuthStateChanged, signOut } from '../services/firebaseAuth';
 import { database, onValue, ref } from '../services/firebaseDatabase';
+import { unregisterAdmballPush } from '../services/admballPush';
 
 export default function ApprovalScreen() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function ApprovalScreen() {
   }, [router]);
 
   async function leaveAccount() {
+    await unregisterAdmballPush(auth.currentUser).catch(() => {});
     await signOut(auth);
     router.replace('/');
   }

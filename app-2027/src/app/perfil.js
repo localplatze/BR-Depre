@@ -8,6 +8,7 @@ import { auth, onAuthStateChanged, signOut } from '../services/firebaseAuth';
 import { database, onValue, ref } from '../services/firebaseDatabase';
 import { FormulaCarBadge, PlayerAvatar, PlayerCrest, makeTeamInitials } from '../components/IdentityArt';
 import { normalizeAvatarConfig } from '../components/avatar-engine/config';
+import { unregisterAdmballPush } from '../services/admballPush';
 
 const STADIUM = require('../../assets/brand/stadium-night.jpg');
 const PROFILE_FIELDS = ['name', 'customTeamName', 'favoriteTeam', 'team', 'teamId', 'formulaDepreTeamId', 'shieldConfig', 'avatarConfig', 'useCustomShield', 'customShield'];
@@ -63,7 +64,13 @@ export default function PlayerProfileScreen() {
   function confirmSignOut() {
     Alert.alert('Sair da conta?', 'Você poderá entrar novamente com seu e-mail.', [
       { text: 'Continuar no perfil', style: 'cancel' },
-      { text: 'Sair', style: 'destructive', onPress: async () => { try { await signOut(auth); router.replace('/entrar'); } catch { Alert.alert('Não foi possível sair', 'Tente novamente em instantes.'); } } },
+      { text: 'Sair', style: 'destructive', onPress: async () => {
+        try {
+          await unregisterAdmballPush(auth.currentUser).catch(() => {});
+          await signOut(auth);
+          router.replace('/entrar');
+        } catch { Alert.alert('Não foi possível sair', 'Tente novamente em instantes.'); }
+      } },
     ]);
   }
 
@@ -109,6 +116,7 @@ export default function PlayerProfileScreen() {
 
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>PERSONALIZAR</Text><View style={s.sectionRule} /></View>
       <View style={s.editActions}>
+        <ActionButton icon="account-edit-outline" title="Dados pessoais" detail="Nome, nascimento e chave Pix" accent onPress={() => openEditor('personal')} />
         <ActionButton icon="face-man-shimmer-outline" title="Avatar e uniforme" detail="Rosto, cabelo e manto" accent onPress={() => openEditor('avatar')} />
         <ActionButton icon="shield-edit-outline" title="Escudo do time" detail="Formato, cores e símbolo" onPress={() => openEditor('shield')} />
       </View>

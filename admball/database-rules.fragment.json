@@ -1,7 +1,63 @@
 {
   "admball": {
+    "humanResults": {
+      ".indexOn": ["finishedAt"],
+      "$matchId": {
+        ".read": "auth != null && data.child('participants').child(auth.uid).exists()",
+        ".write": false
+      }
+    },
+    "pushDevices": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["uid"]
+    },
+    "pushDirectory": {
+      ".read": "auth != null",
+      ".write": false
+    },
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        "$session": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['name','connectedAt'])",
+          "name": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "connectedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "avatarSvg": { ".validate": "newData.isString() && newData.val().length <= 30000" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "inviteAvailability": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isBoolean()"
+      }
+    },
+    "invites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$sender": {
+          ".write": "auth != null && ((auth.uid === $uid && !newData.exists()) || (auth.uid === $sender && $uid !== $sender && newData.exists() && (!data.exists() || data.child('expiresAt').val() <= now) && (root.child('admball/presence').child($uid).exists() || root.child('admball/pushDirectory').child($uid).exists()) && root.child('admball/inviteAvailability').child($uid).val() !== false && newData.child('roomId').isString() && ((root.child('admball/rooms').child(newData.child('roomId').val()).child('hostUid').val() === auth.uid && root.child('admball/rooms').child(newData.child('roomId').val()).child('status').val() === 'waiting') || (root.child('admball/privateRooms').child(newData.child('roomId').val()).child('hostUid').val() === auth.uid && root.child('admball/privateRooms').child(newData.child('roomId').val()).child('status').val() === 'waiting'))))",
+          ".validate": "newData.hasChildren(['roomId','senderName','expiresAt'])",
+          "roomId": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)" },
+          "senderName": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "expiresAt": { ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 125000" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "controlPreferences": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
     "rooms": {
       ".read": "auth != null",
+      ".indexOn": ["status"],
       "$roomId": {
         ".write": "auth != null && ((!data.child('tournamentId').exists() && !newData.child('tournamentId').exists() && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || data.child('hostUid').val() === auth.uid)) || (data.child('tournamentId').exists() && data.child('hostUid').val() === auth.uid && data.child('status').val() !== 'finished' && newData.exists() && newData.child('tournamentId').val() === data.child('tournamentId').val() && newData.child('tournamentMatch').val() === data.child('tournamentMatch').val() && newData.child('hostUid').val() === data.child('hostUid').val() && newData.child('tournamentOpponent').val() === data.child('tournamentOpponent').val() && newData.child('mode').val() === data.child('mode').val() && newData.child('teamSize').val() === 1 && (newData.child('status').val() === 'playing' || (data.child('status').val() === 'waiting' && newData.child('status').val() === 'waiting')) && newData.child('players').child(data.child('hostUid').val()).child('uid').val() === data.child('hostUid').val() && newData.child('players').child(data.child('hostUid').val()).child('team').val() === 'blue' && newData.child('players').child(data.child('hostUid').val()).child('spectator').val() === false && newData.child('players').child(data.child('tournamentOpponent').val()).child('uid').val() === data.child('tournamentOpponent').val() && newData.child('players').child(data.child('tournamentOpponent').val()).child('team').val() === 'red' && newData.child('players').child(data.child('tournamentOpponent').val()).child('spectator').val() === false))",
         "players": {
@@ -30,6 +86,33 @@
           },
           "answer": {
             ".write": "auth != null && auth.uid === $uid && root.child('admball/rooms').child($roomId).child('players').child($uid).exists() && root.child('admball/rooms').child($roomId).child('status').val() !== 'finished'",
+            ".validate": "newData.hasChildren(['nonce','description']) && newData.child('nonce').val() === data.parent().child('offer/nonce').val() && newData.child('description/type').val() === 'answer' && newData.child('description/sdp').isString() && newData.child('description/sdp').val().length <= 16000"
+          }
+        }
+      }
+    },
+    "privateRooms": {
+      "$roomId": {
+        ".read": "auth != null && (data.child('hostUid').val() === auth.uid || data.child('players').child(auth.uid).exists())",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('config/access').val() === 'private') || (data.child('hostUid').val() === auth.uid && (!newData.exists() || (newData.child('hostUid').val() === auth.uid && newData.child('config/access').val() === 'private'))))",
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && data.exists() && (!newData.exists() || (newData.child('uid').val() === auth.uid && ((newData.child('team').val() === data.child('team').val() && newData.child('spectator').val() === data.child('spectator').val()) || (root.child('admball/privateRooms').child($roomId).child('status').val() === 'waiting' && !root.child('admball/privateRooms').child($roomId).child('seriesResults').exists() && (newData.child('team').val() === 'blue' || newData.child('team').val() === 'red')))))"
+          }
+        }
+      }
+    },
+    "privateSignals": {
+      "$roomId": {
+        ".write": "auth != null && !newData.exists() && (root.child('admball/privateRooms').child($roomId).child('hostUid').val() === auth.uid)",
+        "$uid": {
+          ".read": "auth != null && (root.child('admball/privateRooms').child($roomId).child('hostUid').val() === auth.uid || (auth.uid === $uid && root.child('admball/privateRooms').child($roomId).child('players').child($uid).exists()))",
+          "offer": {
+            ".write": "auth != null && (root.child('admball/privateRooms').child($roomId).child('hostUid').val() === auth.uid) && root.child('admball/privateRooms').child($roomId).child('players').child($uid).exists() && root.child('admball/privateRooms').child($roomId).child('status').val() !== 'finished'",
+            ".validate": "newData.hasChildren(['nonce','description']) && newData.child('nonce').isString() && newData.child('nonce').val().length <= 64 && newData.child('description/type').val() === 'offer' && newData.child('description/sdp').isString() && newData.child('description/sdp').val().length <= 16000"
+          },
+          "answer": {
+            ".write": "auth != null && auth.uid === $uid && root.child('admball/privateRooms').child($roomId).child('players').child($uid).exists() && root.child('admball/privateRooms').child($roomId).child('status').val() !== 'finished'",
             ".validate": "newData.hasChildren(['nonce','description']) && newData.child('nonce').val() === data.parent().child('offer/nonce').val() && newData.child('description/type').val() === 'answer' && newData.child('description/sdp').isString() && newData.child('description/sdp').val().length <= 16000"
           }
         }

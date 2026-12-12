@@ -17,7 +17,24 @@
     },
     "production": {
       "autoIncrement": true,
-      "channel": "production"
+      "channel": "production",
+      "android": { "buildType": "app-bundle" }
+    },
+    "production-apk": {
+      "extends": "production",
+      "distribution": "internal",
+      "environment": "production",
+      "autoIncrement": false,
+      "android": { "buildType": "apk" }
+    },
+    "production-both": {
+      "extends": "production",
+      "environment": "production",
+      "android": {
+        "gradleCommand": ":app:bundleRelease :app:assembleRelease",
+        "applicationArchivePath": "android/app/build/outputs/bundle/release/*.aab",
+        "buildArtifactPaths": ["android/app/build/outputs/apk/release/*.apk"]
+      }
     }
   },
   "submit": {

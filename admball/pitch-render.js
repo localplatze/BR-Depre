@@ -27,18 +27,22 @@ function drawGoal(line, mouth, side) {
     </g>`;
 }
 
-export function drawPitch(svg, mode) {
+export function drawPitch(svg, mode, { turf = 'classic', lighting = 'day' } = {}) {
   const bounds = pitchBounds(mode);
   const x = mode.width / 2, y = mode.height / 2, mouth = mode.goal / 2;
   const small = mouth + 20, large = mouth + 70;
+  const night = lighting === 'night';
+  const stripe = turf === 'fine' ? 36 : 70;
+  const stripeArt = turf === 'checker' ? `M0 0h${stripe}v40H0z M${stripe} 40h${stripe}v40h-${stripe}z`
+    : `M0 0h${stripe}v40H0z`;
   svg.setAttribute('viewBox', [-bounds.width / 2, -bounds.height / 2, bounds.width, bounds.height].join(' '));
   svg.innerHTML = `
     <defs>
       <linearGradient id="field-turf" x2="0" y2="1">
-        <stop stop-color="#639c38"/><stop offset="1" stop-color="#4d832e"/>
+        <stop stop-color="${night ? '#37654a' : '#639c38'}"/><stop offset="1" stop-color="${night ? '#234933' : '#4d832e'}"/>
       </linearGradient>
-      <pattern id="field-stripe" width="140" height="40" patternUnits="userSpaceOnUse">
-        <path d="M0 0h70v40H0z" fill="#dbef90" opacity=".18"/>
+      <pattern id="field-stripe" width="${stripe * 2}" height="${turf === 'checker' ? 80 : 40}" patternUnits="userSpaceOnUse" patternTransform="${turf === 'diagonal' ? 'rotate(28)' : 'rotate(0)'}">
+        <path d="${stripeArt}" fill="#dbef90" opacity="${turf === 'plain' ? 0 : .18}"/>
       </pattern>
       <pattern id="field-grain" width="128" height="128" patternUnits="userSpaceOnUse">
         <image href="/admball/turf-grain.png" width="128" height="128"/>
@@ -54,7 +58,7 @@ export function drawPitch(svg, mode) {
         <stop stop-color="#fff"/><stop offset=".55" stop-color="#d7eaed"/><stop offset="1" stop-color="#7d9ca4"/>
       </linearGradient>
     </defs>
-    <rect x="${-bounds.width / 2}" y="${-bounds.height / 2}" width="${bounds.width}" height="${bounds.height}" fill="#174a38"/>
+    <rect x="${-bounds.width / 2}" y="${-bounds.height / 2}" width="${bounds.width}" height="${bounds.height}" fill="${night ? '#0d2b2a' : '#174a38'}"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-turf)"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-stripe)"/>
     <rect x="${-x}" y="${-y}" width="${mode.width}" height="${mode.height}" fill="url(#field-grain)"/>

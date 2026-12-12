@@ -16,7 +16,10 @@ export default async function handler(req, res) {
     const roomId = String(req.body?.roomId || '').trim();
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(roomId)) return res.status(400).json({ error: 'Identificador de sala inválido.' });
 
-    const roomRef = db.ref(`admball/rooms/${roomId}`);
+    const privateRoom = /^p_[a-f0-9]{32}$/.test(roomId);
+    const roomPath = `admball/${privateRoom ? 'privateRooms' : 'rooms'}/${roomId}`;
+    const signalPath = `admball/${privateRoom ? 'privateSignals' : 'signals'}/${roomId}`;
+    const roomRef = db.ref(roomPath);
     const [roomSnapshot, adminSnapshot] = await Promise.all([
       roomRef.once('value'),
       db.ref(`users/${caller.uid}/isAdmin`).once('value'),
@@ -29,8 +32,8 @@ export default async function handler(req, res) {
     if (!isHost && !isAdmin) return res.status(403).json({ error: 'Somente o anfitrião ou um administrador pode apagar esta sala.' });
 
     await db.ref().update({
-      [`admball/rooms/${roomId}`]: null,
-      [`admball/signals/${roomId}`]: null,
+      [roomPath]: null,
+      [signalPath]: null,
     });
     return res.status(200).json({ success: true });
   } catch (error) {

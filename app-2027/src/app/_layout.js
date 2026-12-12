@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Updates from 'expo-updates';
 import { CryingBallLogo } from '../components/CryingBallLogo';
 import AppBottomNavigation from '../components/AppBottomNavigation';
+import AdmballPushBridge from '../components/AdmballPushBridge';
 
 export default function RootLayout() {
   const updateState = Updates.useUpdates();
@@ -57,6 +58,7 @@ export default function RootLayout() {
             <Stack.Screen name="admball" options={{ orientation: 'landscape' }} />
           </Stack>
           <AppBottomNavigation />
+          <AdmballPushBridge />
         </View>}
     </>
   );

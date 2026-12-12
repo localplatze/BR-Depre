@@ -7,9 +7,16 @@ import { drawPitch, pitchBounds } from './pitch-render.js';
 import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection, canKick } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
 import { playMatchSound, setMatchAudio } from './match-audio.js';
+import { createMatchConfig, MATCH_FORMATS, MATCH_TIMES, TEAM_SIZES } from './match-contract.js';
+import { driveSoloPlayers, fillBotSlots, footballMatchEnded, soloRoster } from './solo-match.js';
+import { createControlSettings } from './control-settings.js';
+import { startSocial } from './social.js';
+import { activeLineup, humanResult, rulesSignature, sameLineup } from './human-result.js';
+import { mountRanking } from './ranking-view.js';
+import { courtQueue, rotateCourt } from './king-court.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithCustomToken, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { getDatabase, ref, push, set, update, onValue, runTransaction, onDisconnect, remove, get } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
+import { getDatabase, ref, push, set, update, onValue, runTransaction, onDisconnect, remove, get, query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
 import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 
 const app=initializeApp({apiKey:'AIzaSyBBrIiwL2sUVEPc8YBzdkJxPVyVVC5QN1M',authDomain:'brdepre.firebaseapp.com',databaseURL:'https://brdepre-default-rtdb.firebaseio.com',projectId:'brdepre',storageBucket:'brdepre.firebasestorage.app',messagingSenderId:'1077826896098',appId:'1:1077826896098:web:abe2b07a280a4852649ebb'}),auth=getAuth(app),db=getDatabase(app);
@@ -56,12 +63,54 @@ function crestSvgMarkup(c={},initials='FC',className='crest-mark'){
 function avatarImageUrl(player){const svg=player?.avatarSvg;if(typeof svg!=='string'||!svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 320">')||/<script|foreignObject|on\w+\s*=|(?:href|src)\s*=/i.test(svg))return '';return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
 function hasSelectedShield(player){const shield=player?.shield;return Boolean((shield?.url&&/^https:\/\//i.test(shield.url))||shield?.config)}
 function playerIdentityMarkup(player,className){const avatar=avatarImageUrl(player),hasCrest=hasSelectedShield(player),crest=hasCrest?shieldMarkup(player,'identity-crest'):'';if(avatar&&hasCrest)return `<span class="player-identity ${className} identity-combined"><img class="player-avatar-image" src="${avatar}" alt="Avatar de ${esc(player?.name||'jogador')}" loading="lazy"><span class="identity-shield">${crest}</span></span>`;if(avatar)return `<span class="player-identity ${className} identity-avatar-only"><img class="player-avatar-image" src="${avatar}" alt="Avatar de ${esc(player?.name||'jogador')}" loading="lazy"></span>`;if(hasCrest)return `<span class="player-identity ${className} identity-only-crest">${crest}</span>`;return `<span class="player-identity ${className} identity-empty" role="img" aria-label="Avatar e escudo não configurados para ${esc(player?.name||'jogador')}"><span>${esc((player?.name||'J').trim().slice(0,1).toUpperCase())}</span></span>`}
-function identify(p){if(!p?.uid)return;me={uid:p.uid,name:p.name||'Jogador',teamName:p.teamName||'Time sem nome',shield:p.shield||null,avatarSvg:p.avatarSvg||null,isAdmin:p.isAdmin===true};render()}
+function identify(p){if(!p?.uid)return;me={uid:p.uid,name:p.name||'Jogador',teamName:p.teamName||'Time sem nome',shield:p.shield||null,avatarSvg:p.avatarSvg||null,pushSupported:p.pushSupported===true,isAdmin:p.isAdmin===true};render()}
 function clearIdentityWait(){clearTimeout(identityRetryTimer);clearTimeout(identityTimeoutTimer);identityRetryTimer=null;identityTimeoutTimer=null;nativeIdentityTimedOut=false}
 function requestAppIdentity(){if(!isNativeWebView||me||browserLoginChosen)return;identityAttempts+=1;authDiagnostic('identity_request_sent',{attempt:identityAttempts,native:true});try{window.ReactNativeWebView.postMessage(JSON.stringify({type:'ADMBALL_REQUEST_IDENTITY'}))}catch(error){authDiagnostic('identity_request_post_failed',{errorCode:error?.name||'unknown'})}if(identityAttempts<4){identityRetryTimer=setTimeout(requestAppIdentity,1400)}else{identityTimeoutTimer=setTimeout(()=>{if(!me&&!browserLoginChosen){authDiagnostic('identity_wait_timeout',{attempt:identityAttempts});nativeIdentityTimedOut=true;root.dataset.error='O app não respondeu com sua sessão. Tente reabrir o jogo ou entre com email e senha.';render()}},1800)}}
 const receiveIdentity=async e=>{let d=e.data;try{if(typeof d==='string')d=JSON.parse(d)}catch{return}if(d?.type==='ADMBALL_APP_IDENTITY_ERROR'&&!browserLoginChosen){authDiagnostic('app_identity_error',{errorCode:d.code||'unknown'});clearIdentityWait();nativeIdentityTimedOut=true;root.dataset.error='O app não conseguiu enviar sua sessão. Tente reabrir o jogo ou entre com email e senha.';render();return}if(d?.type==='ADMBALL_APP_IDENTITY'&&!browserLoginChosen){authDiagnostic('app_identity_received',{hasToken:Boolean(d.idToken),playerPresent:Boolean(d.player?.uid)});clearIdentityWait();if(d.idToken){identify(d.player);await login(d.idToken)}else if(auth.currentUser?.uid===d.player?.uid){authDiagnostic('web_session_reused',{authenticated:true});await restoreBrowserSession(auth.currentUser)}else{authDiagnostic('app_identity_missing_token',{hasToken:false,playerPresent:Boolean(d.player?.uid)});identify(d.player);nativeIdentityTimedOut=true;connectionState='error';root.dataset.error='O app não enviou uma sessão válida. Você pode entrar com email e senha.';render()}}};window.addEventListener('message',receiveIdentity);document.addEventListener('message',receiveIdentity);
 async function login(token){if(loginPromise){authDiagnostic('web_login_coalesced');return loginPromise}if(auth.currentUser?.uid===me?.uid){authDiagnostic('web_session_reused',{authenticated:true});if(connectionState!=='ready')subscribeRooms();return}authDiagnostic('custom_token_exchange_started',{hasToken:Boolean(token)});const pending=(async()=>{connectionState='connecting';render();const response=await fetch('/api/admball-token',{method:'POST',headers:{Authorization:`Bearer ${token}`}});const payload=await response.json().catch(()=>({}));authDiagnostic('custom_token_exchange_response',{status:response.status,apiError:payload.error||'none',hasCustomToken:Boolean(payload.customToken)});if(!response.ok){const messages={missing_token:'O app não enviou a sessão. Feche e abra o jogo novamente.',unauthorized:'O servidor não recebeu a sessão do app. Tente reabrir o jogo.',token_expired:'Sua sessão expirou. Saia e entre novamente no app.',invalid_token:'A sessão do app é inválida. Saia e entre novamente no app.',auth_unavailable:'O serviço de autenticação está indisponível. Tente novamente em instantes.',token_service_unavailable:'O servidor não conseguiu preparar o acesso ao jogo.'};const error=new Error(messages[payload.error]||`O servidor recusou o acesso (${response.status}).`);error.code=payload.error||`http_${response.status}`;throw error}if(!payload.customToken){const error=new Error('O servidor não retornou o token de acesso ao jogo.');error.code='custom_token_missing';throw error}await signInWithCustomToken(auth,payload.customToken);authDiagnostic('web_firebase_signin_success',{authenticated:true});subscribeRooms()})();loginPromise=pending;try{await pending}catch(error){authDiagnostic('web_login_failed',{errorCode:error?.code||'unknown',errorType:error?.name||'Error'});connectionState='error';root.dataset.error='Não foi possível autenticar no jogo. '+error.message;render()}finally{loginPromise=null}}
-async function subscribeRooms(){if(stopRooms)stopRooms();const uid=me?.uid;authDiagnostic('rooms_subscription_started',{authenticated:Boolean(auth.currentUser),hasRoomId:Boolean(roomId)});try{if(uid){const adminSnapshot=await get(ref(db,`users/${uid}/isAdmin`));if(me?.uid===uid)me.isAdmin=adminSnapshot.val()===true}}catch{if(me?.uid===uid)me.isAdmin=false}if(me?.uid!==uid)return;watchTournaments();stopRooms=onValue(ref(db,'admball/rooms'),s=>{rooms=s.val()||{};connectionState='ready';root.dataset.error='';authDiagnostic('rooms_subscription_ready',{roomCount:Object.keys(rooms).length,authenticated:Boolean(auth.currentUser)});if(!roomId && tournamentView !== 'list')render()},error=>{authDiagnostic('rooms_subscription_failed',{errorCode:error?.code||'unknown',authenticated:Boolean(auth.currentUser)});connectionState='error';root.dataset.error='Não foi possível carregar as salas. Verifique sua conexão e as regras do Firebase. '+error.message;if(!roomId)render()})}
+let social = null;
+
+async function subscribeRooms() {
+  stopRooms?.();
+  stopRooms = null;
+  const uid = me?.uid;
+  if (!uid) return;
+  try {
+    const admin = await get(ref(db, 'users/' + uid + '/isAdmin'));
+    if (me?.uid === uid) me.isAdmin = admin.val() === true;
+  } catch {
+    if (me?.uid === uid) me.isAdmin = false;
+  }
+  if (me?.uid !== uid || auth.currentUser?.uid !== uid) return;
+  if (!duelMode && social?.uid !== uid) {
+    social?.stop();
+    social = startSocial(db, me, refreshSocialControls);
+  }
+  watchTournaments();
+
+  const snapshots = {};
+  const statuses = ['waiting', 'playing', 'finished'];
+  const subscriptions = statuses.map(status => {
+    const base = ref(db, 'admball/rooms');
+    const constraints = [orderByChild('status'), equalTo(status)];
+    return onValue(query(base, ...constraints), snapshot => {
+      if (me?.uid !== uid) return;
+      snapshots[status] = snapshot.val() || {};
+      rooms = Object.assign({}, ...statuses.map(roomStatus => snapshots[roomStatus]));
+      if (snapshots.waiting && snapshots.playing) {
+        connectionState = 'ready';
+        root.dataset.error = '';
+      }
+      if (!roomId && tournamentView !== 'list') render();
+    }, () => {
+      if (me?.uid !== uid || status === 'finished') return;
+      connectionState = 'error';
+      root.dataset.error = 'Não foi possível carregar as salas. Confira as regras do Firebase.';
+      if (!roomId) render();
+    });
+  });
+  stopRooms = () => subscriptions.forEach(stop => stop());
+}
 async function restoreBrowserSession(user){
   const fields=['name','customTeamName','shieldUrl','shieldConfig','customShield','useCustomShield','avatarConfig','favoriteTeam','teamImage','team'];
   const values=await Promise.all(fields.map(field=>get(ref(db,`users/${user.uid}/${field}`)).then(snapshot=>snapshot.val()).catch(()=>null)));
@@ -156,12 +205,41 @@ function openTournamentRoom(id) {
 }
 
 function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>FUTEBOL ENTRE AMIGOS</small></div></div></header><section class="welcome"><div class="eyebrow">MINIJOGOS · BR-DEPRESSÃO</div><h1>Partiu pro jogo?</h1><p>Entre com a mesma conta do app para encontrar salas, jogar e acompanhar os resultados.</p></section><form class="login-card" id="browserLogin"><label>Email<input id="loginEmail" type="email" autocomplete="username" placeholder="voce@email.com" required></label><label>Senha<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required></label><button class="primary" type="submit">Entrar e ver salas</button><div class="login-error" role="alert">${esc(root.dataset.error||'')}</div><small>Este acesso é para testar o ADMBall no navegador com sua conta do app.</small></form>`;document.querySelector('#browserLogin').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;button.textContent='Entrando…';root.dataset.error='';try{const credential=await signInWithEmailAndPassword(auth,document.querySelector('#loginEmail').value.trim(),document.querySelector('#loginPassword').value);const fields=['name','customTeamName','shieldUrl','shieldConfig','useCustomShield'];const values=await Promise.all(fields.map(field=>get(ref(db,`users/${credential.user.uid}/${field}`)).then(s=>s.val()).catch(()=>null)));const p=Object.fromEntries(fields.map((field,i)=>[field,values[i]]));connectionState='connecting';identify({uid:credential.user.uid,name:p.name||credential.user.displayName||'Jogador',teamName:p.customTeamName||'Time sem nome',shield:p.useCustomShield&&p.shieldConfig?{config:p.shieldConfig}:{url:p.shieldUrl||p.favoriteTeam?.logo||null}});subscribeRooms()}catch(error){root.dataset.error=error.code==='auth/invalid-credential'?'Email ou senha incorretos.':error.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde um pouco e tente novamente.':'Não foi possível entrar. Confira sua conexão e os dados.';render()}};return}
+if (!duelMode && auth.currentUser?.uid === me.uid) void personalControls.load(me.uid);
 if (tournamentView && !ticMode) { renderTournament(); return; }
+if (!duelMode && footballEntry === 'solo') {
+  if (!root.querySelector('#soloSetup')) renderSoloSetup();
+  return;
+}
+if (!duelMode && footballEntry === 'ranking') {
+  if (!root.querySelector('.admball-ranking')) mountRanking(root, {
+    getToken: () => auth.currentUser.getIdToken(),
+    escape: esc,
+    identity: row => {
+      const online = social?.onlinePlayers().find(player => player.uid === row.uid);
+      return playerIdentityMarkup(online || row, 'room-player-art');
+    },
+    onBack: () => openFootballEntry('home', '#footballRanking'),
+  });
+  return;
+}
+if (!duelMode && connectionState === 'ready' && footballEntry !== 'rooms') {
+  renderFootballEntry();
+  return;
+}
 root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>MINIJOGOS · BR-DEPRESSÃO</small></div></div><div class="profile">${shieldMarkup(me,'profile-crest')}<div><strong>${esc(me.name)}</strong><small>${esc(me.teamName)}</small></div></div></header><div class="browser-heading"><h1>${gameName}</h1><div class="toolbar"><div class="tabs"><button class="tab active" id="available">Salas ao vivo</button>${!websitePenalty ? '<button class="tab" id="history">Resultados</button>' : ''}${!ticMode && !websitePenalty ? '<button class="tab" id="championships">Campeonatos</button>' : ''}</div><button class="primary" id="create" ${connectionState==='ready'?'':'disabled'}>Criar sala</button></div></div>${connectionState==='error'?`<p class="login-error" role="alert">${esc(root.dataset.error)}</p><button class="secondary" id="useBrowserLogin">Entrar com email e senha</button>`:connectionState==='connecting'?'<p class="status">Conectando às salas…</p>':''}<div id="rooms"></div><nav id="roomPages" aria-label="Páginas de partidas" hidden></nav>`;
 document.querySelector('#useBrowserLogin')?.addEventListener('click',()=>{browserLoginChosen=true;me=null;root.dataset.error='';render()});document.querySelector('#create').onclick=createDialog;
 document.querySelector('#available').onclick=()=>selectRoomTab(false);
 document.querySelector('#history')?.addEventListener('click', () => selectRoomTab(true));
 document.querySelector('#championships')?.addEventListener('click', () => navigateTournament('list'));
+if (!duelMode && connectionState === 'ready') {
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'secondary';
+  back.textContent = 'Voltar ao início';
+  back.onclick = () => openFootballEntry('home', '#footballOnline');
+  root.querySelector('#available').before(back);
+}
 if (penaltyMode) {
   const avatarButton = document.createElement('button');
   avatarButton.className = 'secondary';
@@ -191,6 +269,392 @@ renderRoomPage();
 
 let roomPage = 0;
 let roomHistory = false;
+let footballEntry = 'home';
+
+function openFootballEntry(view, focusSelector) {
+  footballEntry = view;
+  roomPage = 0;
+  roomHistory = false;
+  render();
+  root.querySelector(focusSelector)?.focus();
+}
+
+function isPublicRoom(room) {
+  return room.access !== 'private' && room.config?.access !== 'private';
+}
+
+const isPrivateRoomId = id => /^p_[a-f0-9]{32}$/.test(id || '');
+const roomPathFor = id => `admball/${isPrivateRoomId(id) ? 'privateRooms' : 'rooms'}/${id}`;
+const signalPathFor = id => `admball/${isPrivateRoomId(id) ? 'privateSignals' : 'signals'}/${id}`;
+
+async function joinPrivateCode(code) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch('/api/admball-private-join', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Não foi possível abrir a sala.');
+  enterRoom(result.id, result.host);
+}
+
+function openPrivateRoom() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'solo-field-dialog';
+  dialog.innerHTML = `<form><h2>Entrar com código</h2>
+    <label>Código do convite <input name="code" required maxlength="34" autocomplete="off" spellcheck="false"></label>
+    <p role="status"></p><div><button type="button" class="secondary">Cancelar</button>
+    <button type="submit" class="primary">Entrar</button></div></form>`;
+  dialog.querySelector('[type=button]').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.querySelector('form').onsubmit = async event => {
+    event.preventDefault();
+    if (joiningRoom || roomId || hostedRoom()) {
+      dialog.querySelector('[role=status]').textContent = 'Encerre sua sala atual antes de entrar em outra.';
+      return;
+    }
+    const form = event.currentTarget;
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true;
+    joiningRoom = true;
+    try {
+      await joinPrivateCode(form.elements.code.value);
+      if (dialog.open) dialog.close();
+    } catch (error) {
+      dialog.querySelector('[role=status]').textContent = error.message;
+    } finally {
+      joiningRoom = false;
+      submit.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+let openInvitesFromPush = new URLSearchParams(location.search).has('invites');
+
+function refreshSocialControls() {
+  if (!social) return;
+  const inbox = root.querySelector('#footballInvites');
+  const count = social.receivedInvites().length;
+  if (inbox) inbox.textContent = count ? `Convites (${count})` : 'Convites';
+  if (inbox && openInvitesFromPush && social.inboxReady) {
+    openInvitesFromPush = false;
+    openSocialDialog();
+  }
+  const target = root.querySelector('#footballPlayers');
+  if (!target) return;
+  const players = social.onlinePlayers();
+  const avatars = players.slice(0, 8).map(player => {
+    const appearance = player.avatarSvg ? player : Object.values(rooms)
+      .map(room => room.players?.[player.uid]).find(member => member?.avatarSvg || member?.shield) || player;
+    return `<span title="${esc(player.name)}">${playerIdentityMarkup(appearance, 'room-player-art')}</span>`;
+  }).join('');
+  target.innerHTML = social.ready
+    ? `<span>${players.length} ${players.length === 1 ? 'jogador online' : 'jogadores online'}</span>
+      <div class="football-entry-avatars">${avatars}</div>`
+    : '<span>Presença indisponível</span>';
+}
+
+function openSocialDialog(send = false) {
+  if (!social || document.querySelector('#footballSocialDialog')) return;
+  const session = social;
+  const id = roomId;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'footballSocialDialog';
+  dialog.className = 'solo-field-dialog football-room-dialog';
+  dialog.innerHTML = `<form method="dialog"><h2>${send ? 'Convidar jogadores' : 'Convites'}</h2>
+    ${send ? '' : '<label><input type="checkbox" id="invitesAvailable"> Disponível para receber convites</label>'}
+    ${!send && isNativeWebView && me.pushSupported ? '<button type="button" class="secondary" id="enablePush">Ativar avisos no celular</button>' : ''}
+    <section class="social-list" aria-label="${send ? 'Jogadores disponíveis' : 'Convites recebidos'}"></section>
+    <p role="status"></p><div><button class="secondary">Fechar</button></div></form>`;
+  const list = dialog.querySelector('.social-list');
+  const status = dialog.querySelector('[role=status]');
+  const availability = dialog.querySelector('#invitesAvailable');
+  dialog.querySelector('#enablePush')?.addEventListener('click', () => {
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ADMBALL_ENABLE_PUSH' }));
+  });
+  if (availability) {
+    availability.checked = session.available;
+    availability.onchange = async () => {
+      availability.disabled = true;
+      try { await session.setAvailable(availability.checked); }
+      catch { status.textContent = 'Não foi possível atualizar sua disponibilidade.'; }
+      finally { availability.disabled = false; availability.checked = session.available; }
+    };
+  }
+  if (send) {
+    const players = session.inviteTargets().filter(player =>
+      player.uid !== me.uid && !roomData?.players?.[player.uid]);
+    for (const player of players) {
+      const row = document.createElement('article');
+      row.innerHTML = `${playerIdentityMarkup(player, 'room-player-art')}<span>${esc(player.name)}
+        <small> · ${player.online ? 'Online' : 'Aviso no celular'}</small></span>
+        <button type="button" class="secondary">Convidar</button>`;
+      const button = row.querySelector('button');
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          if (roomId !== id || roomData?.status !== 'waiting') throw new Error('A sala não está mais aguardando.');
+          await session.invite(player.uid, id);
+          button.textContent = 'Enviado';
+          void auth.currentUser.getIdToken().then(token => fetch('/api/admball-push', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'send-invite', to: player.uid }),
+          })).catch(() => {});
+        } catch {
+          status.textContent = 'Convite indisponível. A pessoa pode ter saído ou já ter um convite seu.';
+          button.disabled = false;
+        }
+      };
+      list.append(row);
+    }
+  } else {
+    for (const invite of session.receivedInvites()) {
+      const row = document.createElement('article');
+      row.innerHTML = `<span>${esc(invite.senderName)} convidou você</span>
+        <button type="button" class="primary">Aceitar</button><button type="button" class="secondary">Recusar</button>`;
+      const [accept, decline] = row.querySelectorAll('button');
+      decline.onclick = async () => {
+        try { await session.dismiss(invite.sender); row.remove(); }
+        catch { status.textContent = 'Não foi possível recusar o convite.'; }
+      };
+      accept.onclick = async () => {
+        if (joiningRoom || roomId || hostedRoom()) { status.textContent = 'Saia da sua sala atual antes de aceitar.'; return; }
+        accept.disabled = true;
+        try {
+          if (!session.receivedInvites().some(item => item.sender === invite.sender && item.roomId === invite.roomId)) {
+            throw new Error('O convite expirou.');
+          }
+          if (isPrivateRoomId(invite.roomId)) {
+            joiningRoom = true;
+            try { await joinPrivateCode(invite.roomId); } finally { joiningRoom = false; }
+          } else {
+            const room = (await get(ref(db, roomPathFor(invite.roomId)))).val();
+            const players = Object.values(room?.players || {});
+            const team = room?.status === 'waiting' && !room.seriesResults?.length && ['blue', 'red'].find(side =>
+              players.filter(player => !player.spectator && player.team === side).length < room.teamSize);
+            if (!await join(invite.roomId, team || null, !team, { quiet: true })) throw new Error('A sala não está mais disponível.');
+          }
+          void session.dismiss(invite.sender).catch(() => {});
+          dialog.close();
+        } catch (error) {
+          status.textContent = error.message;
+          accept.disabled = false;
+        }
+      };
+      list.append(row);
+    }
+  }
+  if (!list.children.length) list.textContent = send ? 'Nenhum jogador disponível agora.' : 'Nenhum convite pendente.';
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+onAuthStateChanged(auth, user => {
+  if (!social || user?.uid === social.uid) return;
+  social.stop();
+  social = null;
+  stopRooms?.();
+  stopRooms = null;
+});
+
+function renderFootballEntry() {
+  const current = root.querySelector('[data-football-entry]');
+  if (current?.dataset.footballEntry !== footballEntry) {
+    const home = footballEntry === 'home';
+    root.innerHTML = `<section class="football-entry" data-football-entry="${footballEntry}">
+      <div class="football-entry-info">
+        <div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong></div></div>
+        ${home ? '' : '<button class="secondary" id="footballBack">Voltar</button>'}
+        <h1>${home ? 'Bora jogar?' : 'Jogar online'}</h1>
+        <div id="footballPlayers"></div>
+        <button class="secondary" id="footballInvites">Convites</button>
+        <button class="secondary" id="footballRanking">Ranking</button>
+      </div>
+      <div class="football-entry-field" aria-hidden="true"></div>
+      <nav class="football-entry-actions" aria-label="Opções de jogo">
+        ${home ? `
+          <button class="secondary" id="footballSolo">Jogar sozinho</button>
+          <button class="primary" id="footballOnline">Jogar online</button>
+          <button class="secondary" id="footballCreate">Criar sala</button>
+        ` : `
+          <button class="primary" id="footballQuick">Partida rápida<small>Duelo 1 × 1</small></button>
+          <button class="secondary" id="footballRooms">Encontrar sala<small>Entre ou assista</small></button>
+          <button class="secondary" id="footballPrivate">Entrar com código</button>
+          <p id="footballQuickStatus" role="status"></p>
+        `}
+      </nav>
+    </section>`;
+    root.querySelector('#footballOnline')?.addEventListener('click', () => openFootballEntry('online', '#footballQuick'));
+    root.querySelector('#footballSolo')?.addEventListener('click', () => openFootballEntry('solo', '#soloBack'));
+    root.querySelector('#footballBack')?.addEventListener('click', () => openFootballEntry('home', '#footballOnline'));
+    root.querySelector('#footballRooms')?.addEventListener('click', () => openFootballEntry('rooms', '#available'));
+    root.querySelector('#footballPrivate')?.addEventListener('click', openPrivateRoom);
+    root.querySelector('#footballInvites').onclick = () => openSocialDialog();
+    root.querySelector('#footballRanking').onclick = () => openFootballEntry('ranking', '[data-back]');
+    root.querySelector('#footballCreate')?.addEventListener('click', () => {
+      if (!resumeHostedFootballRoom()) createDialog();
+    });
+    root.querySelector('#footballQuick')?.addEventListener('click', event => void startQuickFootball(event.currentTarget));
+  }
+
+  refreshSocialControls();
+}
+
+const soloFormats = {
+  classic: 'Normal', goldenGoal: 'Gol de ouro', firstToThree: 'Até 3 gols', goalRush: 'Chuva de gols',
+};
+const soloTurfs = { classic: 'Listras largas', fine: 'Listras finas', plain: 'Gramado uniforme', checker: 'Xadrez', diagonal: 'Diagonal' };
+let soloOptions = { teamSize: 1, difficulty: 'medium', format: 'classic', ballModel: 'classic' };
+
+function renderSoloSetup() {
+  const options = (choices, selected) => Object.entries(choices).map(([value, label]) =>
+    `<option value="${value}" ${String(selected) === value ? 'selected' : ''}>${label}</option>`).join('');
+  root.innerHTML = `<section class="football-entry solo-entry">
+    <div class="football-entry-info"><button class="secondary" id="soloBack">Voltar</button><h1>Jogar sozinho</h1>
+      <p id="soloFormatSummary"></p></div>
+    <div class="football-entry-field" aria-hidden="true"></div>
+    <form id="soloSetup">
+      <div class="solo-settings">
+        <label>Times<select name="teamSize">${options(Object.fromEntries(TEAM_SIZES.map(size => [size, `${size} × ${size}`])), soloOptions.teamSize)}</select></label>
+        <label>Dificuldade<select name="difficulty">${options({ easy: 'Fácil', medium: 'Médio', hard: 'Difícil' }, soloOptions.difficulty)}</select></label>
+        <label>Formato<select name="format">${options(soloFormats, soloOptions.format)}</select></label>
+        <label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label>
+      </div>
+      <fieldset><legend>Bola</legend><div class="solo-balls">${Object.entries(ballModels).map(([model, label]) =>
+        `<label><input type="radio" name="ballModel" value="${model}" ${model === soloOptions.ballModel ? 'checked' : ''}><span class="ball-preview" data-ball-model="${model}" aria-hidden="true"></span>${label}</label>`).join('')}</div></fieldset>
+      <button class="primary" type="submit">Começar partida</button>
+    </form>
+  </section>`;
+  const form = root.querySelector('#soloSetup');
+  const updateFormat = () => {
+    const format = form.elements.format.value;
+    const time = root.querySelector('#soloTime');
+    time.hidden = !MATCH_FORMATS[format].configurableTime;
+    form.elements.durationSeconds.disabled = time.hidden;
+    time.querySelector('span').textContent = format === 'goldenGoal' ? 'Tempo máximo' : 'Duração';
+    root.querySelector('#soloFormatSummary').textContent = {
+      classic: 'Empate no tempo normal? Mais um minuto de gol de ouro.',
+      goldenGoal: 'O primeiro gol vence.',
+      firstToThree: 'Quem marcar três gols primeiro vence.',
+      goalRush: '90 segundos em campo curto.',
+    }[format];
+  };
+  form.elements.format.addEventListener('change', updateFormat);
+  updateFormat();
+  root.querySelector('#soloBack').onclick = () => openFootballEntry('home', '#footballSolo');
+  form.onsubmit = event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    soloOptions = { ...values, teamSize: Number(values.teamSize) };
+    if (values.durationSeconds) soloOptions.durationSeconds = Number(values.durationSeconds);
+    pickSoloField();
+  };
+}
+
+function pickSoloField() {
+  const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
+  const winner = coinFace === 'Cara' ? 'blue' : 'red';
+  const kickoffTeam = otherTeam(winner);
+  const humanChooses = winner === 'blue';
+  const choose = choices => choices[crypto.getRandomValues(new Uint8Array(1))[0] % choices.length];
+  const field = humanChooses ? { turf: 'classic', lighting: 'day' }
+    : { turf: choose(Object.keys(soloTurfs)), lighting: choose(['day', 'night']) };
+  const dialog = document.createElement('dialog');
+  dialog.className = 'solo-field-dialog';
+  dialog.innerHTML = `<form>
+    <h2>Cara ou coroa</h2>
+    <p>${coinFace} · ${teamLabel(winner)} escolhe o campo.</p>
+    <p>Saída do ${teamLabel(kickoffTeam)}.</p>
+    ${humanChooses ? `<label>Gramado <select name="turf">${Object.entries(soloTurfs).map(([id, label]) =>
+      `<option value="${id}">${label}</option>`).join('')}</select></label>
+    <label>Iluminação <select name="lighting"><option value="day">Dia</option><option value="night">Noite</option></select></label>`
+    : `<p>${soloTurfs[field.turf]} · ${field.lighting === 'day' ? 'Dia' : 'Noite'}</p>`}
+    <div><button type="button" class="secondary">Voltar</button><button class="primary">Entrar em campo</button></div>
+  </form>`;
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.querySelector('[type=button]').onclick = () => dialog.close();
+  dialog.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    const selected = humanChooses ? Object.fromEntries(new FormData(event.currentTarget)) : field;
+    dialog.close();
+    startSoloMatch(createMatchConfig({ ...soloOptions, kind: 'solo', field: selected }), kickoffTeam);
+  };
+  dialog.showModal();
+}
+
+function startSoloMatch(config, kickoffTeam) {
+  const players = soloRoster(me, config);
+  roomId = 'local-solo';
+  roomData = {
+    localSolo: true, config, players, hostUid: me.uid, status: 'playing',
+    teamSize: config.teamSize, duration: config.durationSeconds, ballModel: config.ballModel,
+    startedAt: Date.now(),
+    state: {
+      positions: kickoff(players, fieldMode(config.field.size)), ball: { x: 0, y: 0, vx: 0, vy: 0 },
+      score: [0, 0], countdown: 3, kickoffTeam, kickoffTime: 7, clock: config.durationSeconds,
+    },
+  };
+  liveActions.clear();
+  matchInputs.clear();
+  actionTimes.clear();
+  gameSurface.classList.add('local-solo');
+  showGame();
+}
+
+function finishSoloMatch() {
+  roomData.status = 'finished';
+  cancelAnimationFrame(raf);
+  raf = 0;
+  setMatchAudio(false);
+  updateScoreboard(roomData.state.score);
+  showMatchResult(roomData, exitSoloMatch);
+}
+
+function exitSoloMatch() {
+  setMatchAudio(false);
+  gameSurface.classList.remove('local-solo');
+  returnToRoomList();
+  root.querySelector('#soloBack')?.focus();
+}
+
+function resumeHostedFootballRoom() {
+  const own = hostedRoom();
+  if (!own) return false;
+  enterRoom(own[0], true);
+  return true;
+}
+
+async function startQuickFootball(button) {
+  if (joiningRoom || roomId || connectionState !== 'ready') return;
+  if (resumeHostedFootballRoom()) return;
+  button.disabled = true;
+  const navigation = [root.querySelector('#footballBack'), root.querySelector('#footballRooms')];
+  for (const action of navigation) action.disabled = true;
+  const status = root.querySelector('#footballQuickStatus');
+  status.textContent = 'Procurando uma vaga…';
+  try {
+    const candidates = Object.entries(rooms).filter(([, room]) =>
+      room && isPublicRoom(room) && !room.tournamentId && matchesMode(room) &&
+      room.transport === 'webrtc' && room.status === 'waiting' && room.teamSize === 1 && !room.seriesResults?.length &&
+      (!room.config || (room.config.format === 'classic' && room.config.series === 'single' && !room.config.fillWithBots && !room.config.kingCourt)));
+    candidates.sort(([, a], [, b]) => (a.createdAt || 0) - (b.createdAt || 0));
+    for (const [id, room] of candidates) {
+      const occupied = Object.values(room.players || {}).filter(player => !player.spectator);
+      const team = ['blue', 'red'].find(side => !occupied.some(player => player.team === side));
+      if (team && await join(id, team, false, { quiet: true })) return;
+    }
+    if (!button.isConnected || roomId) return;
+    status.textContent = 'Abrindo uma sala para aguardar outro jogador…';
+    await makeRoom(1, button, status);
+  } finally {
+    button.disabled = false;
+    for (const action of navigation) action.disabled = false;
+  }
+}
 
 function selectRoomTab(history) {
   roomHistory = history;
@@ -215,7 +679,7 @@ function renderRoomPage() {
   if (connectionState !== 'ready') return;
 
   const entries = Object.entries(rooms)
-    .filter(([, room]) => room && !room.tournamentId && matchesMode(room) && (roomHistory ? room.status === 'finished' && !room.temporaryResult : room.status !== 'finished' && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
+    .filter(([, room]) => room && isPublicRoom(room) && !room.tournamentId && matchesMode(room) && (roomHistory ? room.status === 'finished' && !room.temporaryResult : ['waiting', 'playing'].includes(room.status) && (room.transport === 'webrtc' || room.hostUid === me.uid || me.isAdmin)))
     .sort(([, a], [, b]) => (b.finishedAt || b.createdAt || 0) - (a.finishedAt || a.createdAt || 0));
   const perPage = innerHeight < 560 || innerWidth < 620 ? 1 : innerHeight < 900 ? 2 : 3;
   const pageCount = Math.max(1, Math.ceil(entries.length / perPage));
@@ -241,7 +705,10 @@ function renderRoomPage() {
   for (const button of container.querySelectorAll('[data-result]')) {
     button.onclick = () => {
       const match = rooms[button.dataset.result];
-      if (match?.status === 'finished') showMatchResult(match);
+      if (match?.status === 'finished') {
+        void recordHumanResult(button.dataset.result, match);
+        showMatchResult(match);
+      }
     };
   }
 }
@@ -249,29 +716,160 @@ window.addEventListener('resize', renderRoomPage);
 
 function hostedRoom(){return Object.entries(rooms).find(([,r])=>!r.tournamentId&&matchesMode(r)&&r.hostUid===me?.uid&&r.status!=='finished')}
 function roomMarkup(id,r){
-  const players=Object.values(r.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red'),cap=r.teamSize||1,live=r.status==='playing',spectators=Object.values(r.players||{}).filter(p=>p.spectator).length,hostPlayer=r.players?.[r.hostUid]||{name:r.hostName||'Jogador'},canDelete=r.hostUid===me.uid||me.isAdmin,membership=r.players?.[me.uid],hasActions=live||canDelete||Boolean(membership);
+  const players=Object.values(r.players||{}).filter(p=>!p.spectator),blue=players.filter(p=>p.team==='blue'),red=players.filter(p=>p.team==='red'),cap=r.teamSize||1,live=r.status==='playing',spectators=Object.values(r.players||{}).filter(p=>p.spectator).length,hostPlayer=r.players?.[r.hostUid]||{name:r.hostName||'Jogador'},canDelete=r.hostUid===me.uid||me.isAdmin,membership=r.players?.[me.uid],hasActions=live||canDelete||Boolean(membership)||r.config?.kingCourt;
   const side=(team,members)=>{
     const label=team==='blue'?'Azul':'Vermelho',shown=members.slice(0,cap).map(p=>`<span class="room-member" title="${esc(p.name||'Jogador')}">${playerIdentityMarkup(p,'room-player-art')}<b>${esc(p.name||'Jogador')}</b>${p.uid===r.hostUid?'<i>HOST</i>':''}</span>`);
     for(let i=members.length;i<cap;i++)shown.push('<span class="room-member room-member-open"><span class="room-open-seat">＋</span><b>Vaga aberta</b></span>');
-    const joinButton=live||membership||r.transport!=='webrtc'?'':`<button class="room-team-join room-join-${team}" data-join="${id}" data-team="${team}" ${members.length>=cap?'disabled':''}>${members.length>=cap?`${label} cheio`:`Entrar no ${label.toLowerCase()}`}</button>`;
+    const joinButton=live||membership||r.seriesResults?.length||r.transport!=='webrtc'?'':`<button class="room-team-join room-join-${team}" data-join="${id}" data-team="${team}" ${members.length>=cap?'disabled':''}>${members.length>=cap?`${label} cheio`:`Entrar no ${label.toLowerCase()}`}</button>`;
     return `<div class="room-side room-side-${team}"><div class="room-side-label">${team==='blue'?'AZUL':'VERMELHO'} <small>${members.length}/${cap}</small></div><div class="room-roster">${shown.join('')}</div>${joinButton}</div>`;
   };
-  const enter = r.transport === 'webrtc' && (live || membership)
-    ? `<button class="secondary" data-watch="${id}">${membership ? (live ? 'Voltar à partida' : 'Voltar à sala') : 'Assistir partida'}</button>` : '';
+  const enter = r.transport === 'webrtc' && (live || membership || r.config?.kingCourt)
+    ? `<button class="secondary" data-watch="${id}">${membership ? (live ? 'Voltar à partida' : 'Voltar à sala') : live ? 'Assistir partida' : 'Ver fila da quadra'}</button>` : '';
   const actions=hasActions?`<div class="open-match-actions">${enter}${canDelete?`<button class="secondary room-delete" data-delete="${id}">${me.isAdmin&&r.hostUid!==me.uid?'Apagar sala':'Apagar minha sala'}</button>`:''}</div>`:'';
   return `<article class="room open-match ${live?'room-in-play':''} ${hasActions?'has-room-actions':'room-no-actions'}"><div class="room-match-heading"><span class="match-state ${live?'is-live':''}"><i></i>${live?'EM ANDAMENTO':'SALA ABERTA'}</span><span class="room-format">${cap} × ${cap}<i>·</i>${ticMode?'JOGO DA VELHA':penaltyMode?'PÊNALTIS':Math.ceil((r.duration||120)/60)+' MIN'}</span><span class="room-spectators">${spectators} ${spectators===1?'espectador':'espectadores'}</span></div><div class="room-host-row">${playerIdentityMarkup(hostPlayer,'room-host-art')}<span><small>ANFITRIÃO</small><strong>${esc(hostPlayer.name||'Jogador')}</strong></span>${hostPlayer.teamName?`<em>${esc(hostPlayer.teamName)}</em>`:''}</div><div class="room-versus-roster">${side('blue',blue)}<span class="room-versus">VS</span>${side('red',red)}</div>${actions}</article>`;
 }
 function createDialog(){
   if(hostedRoom()){alert('Você já tem uma sala aberta. Apague-a antes de criar outra.');return}
+  if (!duelMode) { openFootballRoomSettings(); return; }
   root.insertAdjacentHTML('beforeend',`<div class="overlay" id="createDialog"><section class="dialog create-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="createTitle"><button class="create-close" id="cancel" aria-label="Voltar às salas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><p class="create-kicker">NOVA PARTIDA</p><h2 id="createTitle">Monte seu confronto</h2><p>Escolha o tamanho dos times. Você será o anfitrião e poderá escolher seu lado na sala.</p><div class="choices">${(duelMode?[1]:[1,2,3,4]).map(n=>`<button class="choice lobby-size-choice ${n===1?'selected':''}" data-count="${n}"><strong>${n} × ${n}</strong><small>${ticMode?'Três em linha':penaltyMode?'Cinco cobranças por lado':n<3?'2 min · campo curto':n===3?'3 min · campo médio':'5 min · campo grande'}</small></button>`).join('')}</div><div class="dialog-actions"><button class="primary create-confirm" id="confirm">Criar sala <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></div></section></div>`);
   document.querySelector('#createDialog').style.display='grid';let n=1;
   document.querySelectorAll('[data-count]').forEach(button=>button.onclick=()=>{n=Number(button.dataset.count);document.querySelectorAll('[data-count]').forEach(option=>option.classList.toggle('selected',option===button))});
   document.querySelector('#cancel').onclick=()=>document.querySelector('#createDialog').remove();
   document.querySelector('#confirm').onclick=()=>makeRoom(n);
 }
-async function makeRoom(n){if(connectionState!=='ready'||!auth.currentUser)return;if(hostedRoom()){alert('Você já tem uma sala aberta. Apague-a antes de criar outra.');return;}const button=document.querySelector('#confirm');button.disabled=true;button.textContent='Criando…';const roomRef=push(ref(db,'admball/rooms')),duration=n<3?120:n===3?180:300;try{await set(roomRef,{hostUid:me.uid,hostName:me.name,transport:'webrtc',mode:gameMode,createdAt:Date.now(),teamSize:n,duration,status:'waiting',players:{[me.uid]:{uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team:'blue',spectator:false,joinedAt:Date.now(),x:145,y:250}},state:{score:[0,0],clock:duration,ball:{x:400,y:250,vx:0,vy:0}}});roomId=roomRef.key;document.querySelector('#createDialog')?.remove();enterRoom(roomId,true)}catch(error){button.disabled=false;button.textContent='Criar sala';let message=document.querySelector('#createError');if(!message){message=document.createElement('p');message.id='createError';message.className='login-error';message.setAttribute('role','alert');button.closest('.dialog').append(message)}message.textContent='Não foi possível criar a sala. Verifique a conexão e as permissões do Firebase. '+error.message}}
+let creatingRoom = false;
+
+function openFootballRoomSettings(edit = false) {
+  const id = roomId;
+  const current = edit ? roomData : null;
+  const existing = current?.config || createMatchConfig({
+    teamSize: current?.teamSize ?? 1, durationSeconds: current?.duration, ballModel: current?.ballModel,
+  });
+  const options = (items, selected) => Object.entries(items).map(([key, label]) =>
+    `<option value="${key}" ${String(selected) === key ? 'selected' : ''}>${label}</option>`).join('');
+  const dialog = document.createElement('dialog');
+  dialog.className = 'solo-field-dialog football-room-dialog';
+  dialog.innerHTML = `<form><h2>${edit ? 'Editar partida' : 'Criar sala'}</h2>
+    <div class="solo-settings">
+      <label>Acesso<select name="access" ${edit ? 'disabled' : ''}>${options({ open: 'Aberta', private: 'Privada por código' }, existing.access)}</select></label>
+      <label>Formato<select name="format">${options(soloFormats, existing.format)}</select></label>
+      <label>Times<select name="teamSize">${options(Object.fromEntries(TEAM_SIZES.map(size => [size, `${size} × ${size}`])), existing.teamSize)}</select></label>
+      <label id="onlineRoomTime"><span>Duração</span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), existing.durationSeconds)}</select></label>
+      <label>Bola<select name="ballModel">${options(ballModels, existing.ballModel)}</select></label>
+      <label>Sessão<select name="series">${options({ single: 'Jogo único', bestOfThree: 'Melhor de 3', court: 'Rei da Quadra' }, existing.kingCourt ? 'court' : existing.series)}</select></label>
+      <label>Gramado<select name="turf">${options(soloTurfs, existing.field.turf)}</select></label>
+      <label>Iluminação<select name="lighting">${options({ day: 'Dia', night: 'Noite' }, existing.field.lighting)}</select></label>
+    </div>
+    <label><input type="checkbox" name="fillWithBots" ${existing.fillWithBots ? 'checked' : ''}> Preencher vagas com jogadores controlados pelo jogo</label>
+    <p role="status"></p>
+    <div><button class="secondary" type="button">Cancelar</button><button class="primary" type="submit">${edit ? 'Salvar' : 'Criar sala'}</button></div>
+  </form>`;
+  const form = dialog.querySelector('form');
+  const status = form.querySelector('[role=status]');
+  const submit = form.querySelector('[type=submit]');
+  const time = form.querySelector('#onlineRoomTime');
+  const updateTime = () => {
+    time.hidden = !MATCH_FORMATS[form.elements.format.value].configurableTime;
+    time.querySelector('span').textContent = form.elements.format.value === 'goldenGoal' ? 'Tempo máximo' : 'Duração';
+    const court = form.elements.series.value === 'court';
+    form.elements.teamSize.disabled = court;
+    form.elements.fillWithBots.disabled = court;
+    if (court) {
+      form.elements.teamSize.value = '1';
+      form.elements.fillWithBots.checked = false;
+    }
+  };
+  updateTime();
+  form.elements.format.onchange = updateTime;
+  form.elements.series.onchange = updateTime;
+  form.querySelector('[type=button]').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const values = form.elements;
+    const config = createMatchConfig({
+      access: values.access.value, teamSize: Number(values.teamSize.value), format: values.format.value,
+      durationSeconds: Number(values.durationSeconds.value), ballModel: values.ballModel.value,
+      series: values.series.value === 'court' ? 'single' : values.series.value,
+      kingCourt: values.series.value === 'court', fillWithBots: values.fillWithBots.checked,
+      field: { turf: values.turf.value, lighting: values.lighting.value },
+    });
+    if (!edit) {
+      if (await makeRoom(config.teamSize, submit, status, config)) dialog.close();
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const result = await runTransaction(ref(db, roomPathFor(id)), room => {
+        if (roomId !== id || room?.status !== 'waiting' || room.hostUid !== me.uid || room.seriesResults?.length || room.courtRound) return;
+        const players = Object.values(room.players || {});
+        if (['blue', 'red'].some(team => players.filter(player => !player.spectator && player.team === team).length > config.teamSize)) return;
+        return { ...room, config, teamSize: config.teamSize, duration: config.durationSeconds,
+          ballModel: config.ballModel, state: { ...room.state, clock: config.durationSeconds } };
+      }, { applyLocally: false });
+      if (!result.committed) throw new Error('A sala já começou ou os times excedem o tamanho escolhido.');
+      dialog.close();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+async function makeRoom(n, button = document.querySelector('#confirm'), status = null, config = null) {
+  if (creatingRoom || connectionState !== 'ready' || !auth.currentUser || roomId) return;
+  if (hostedRoom()) {
+    if (status) resumeHostedFootballRoom();
+    else alert('Você já tem uma sala aberta. Apague-a antes de criar outra.');
+    return;
+  }
+
+  creatingRoom = true;
+  button.disabled = true;
+  const label = button.textContent;
+  if (!status) button.textContent = 'Criando…';
+  const roomRef = config?.access === 'private'
+    ? ref(db, roomPathFor('p_' + crypto.randomUUID().replaceAll('-', '')))
+    : push(ref(db, 'admball/rooms'));
+  const duration = config?.durationSeconds ?? (n < 3 ? 120 : n === 3 ? 180 : 300);
+  const player = {
+    uid: me.uid, name: me.name, teamName: me.teamName, shield: me.shield,
+    avatarSvg: me.avatarSvg || null, team: 'blue', spectator: false,
+    joinedAt: Date.now(), x: 145, y: 250,
+  };
+  try {
+    await set(roomRef, {
+      hostUid: player.uid, hostName: player.name, transport: 'webrtc',
+      mode: gameMode, createdAt: Date.now(), teamSize: n, duration, status: 'waiting',
+      players: { [player.uid]: player },
+      ...(config ? { config, ballModel: config.ballModel } : {}),
+      state: { score: [0, 0], clock: duration, ball: { x: 400, y: 250, vx: 0, vy: 0 } },
+    });
+    document.querySelector('#createDialog')?.remove();
+    enterRoom(roomRef.key, true);
+    return true;
+  } catch (error) {
+    const message = status || document.createElement('p');
+    if (!status) {
+      document.querySelector('#createError')?.remove();
+      message.id = 'createError';
+      message.className = 'login-error';
+      message.setAttribute('role', 'alert');
+      button.closest('.dialog')?.append(message);
+    }
+    message.textContent = 'Não foi possível criar a sala. ' + error.message;
+  } finally {
+    creatingRoom = false;
+    button.disabled = false;
+    if (!status) button.textContent = label;
+  }
+}
 let joiningRoom = false;
-async function join(id, team, spectator) {
+async function join(id, team, spectator, { quiet = false } = {}) {
   if (joiningRoom || roomId || !auth.currentUser) return;
   const own = hostedRoom();
   if (own && own[0] !== id) {
@@ -281,13 +879,13 @@ async function join(id, team, spectator) {
   if (!spectator && !['blue', 'red'].includes(team)) return;
   joiningRoom = true;
   try {
-    const latest = (await get(ref(db, `admball/rooms/${id}`))).val();
-    if (!latest || latest.tournamentId || !matchesMode(latest) || latest.transport !== 'webrtc' || latest.status === 'finished') {
+    const latest = (await get(ref(db, roomPathFor(id)))).val();
+    if (!latest || !isPublicRoom(latest) || latest.tournamentId || !matchesMode(latest) || latest.transport !== 'webrtc' || !['waiting', 'playing'].includes(latest.status)) {
       throw new Error('Essa sala já não está disponível.');
     }
     const existing = latest.players?.[me.uid];
     if (!existing) {
-      if (!spectator && latest.status !== 'waiting') throw new Error('A partida começou. Você pode entrar como espectador.');
+      if (!spectator && (latest.status !== 'waiting' || latest.seriesResults?.length)) throw new Error('A partida começou. Você pode entrar como espectador.');
       const count = Object.values(latest.players || {}).filter(p => !p.spectator && p.team === team).length;
       if (!spectator && count >= (latest.teamSize || 1)) throw new Error('Esse time está cheio. Escolha o outro lado.');
       const entry = {
@@ -295,18 +893,20 @@ async function join(id, team, spectator) {
         avatarSvg: me.avatarSvg || null, team, spectator, joinedAt: Date.now(),
         x: team === 'blue' ? 150 : 650, y: 250,
       };
-      await runTransaction(ref(db, `admball/rooms/${id}/players/${me.uid}`), current => current || entry, { applyLocally: false });
+      await runTransaction(ref(db, `${roomPathFor(id)}/players/${me.uid}`), current => current || entry, { applyLocally: false });
     }
     roomId = id;
     selectedTeam = existing?.team ?? team;
     enterRoom(id, latest.hostUid === me.uid);
+    return true;
   } catch (error) {
-    alert('Não foi possível entrar na sala: ' + error.message);
+    if (!quiet) alert('Não foi possível entrar na sala: ' + error.message);
+    return false;
   } finally {
     joiningRoom = false;
   }
 }
-function syncMyAppearance(){const current=roomData?.players?.[me.uid];if(!current||appearanceSyncPending)return;const next={name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null};if(current.name===next.name&&current.teamName===next.teamName&&JSON.stringify(current.shield||null)===JSON.stringify(next.shield||null)&&current.avatarSvg===(next.avatarSvg||null))return;appearanceSyncPending=true;update(ref(db,`admball/rooms/${roomId}/players/${me.uid}`),next).catch(()=>{}).finally(()=>{appearanceSyncPending=false})}
+function syncMyAppearance(){const current=roomData?.players?.[me.uid];if(!current||appearanceSyncPending)return;const next={name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null};if(current.name===next.name&&current.teamName===next.teamName&&JSON.stringify(current.shield||null)===JSON.stringify(next.shield||null)&&current.avatarSvg===(next.avatarSvg||null))return;appearanceSyncPending=true;update(ref(db,`${roomPathFor(roomId)}/players/${me.uid}`),next).catch(()=>{}).finally(()=>{appearanceSyncPending=false})}
 let matchTransport, transportRoomId, reconnectTimer;
 let matchSequence = 0, receivedSequence = -1, finalizingMatch = null;
 let finishRetryAfter = 0;
@@ -356,7 +956,7 @@ function updateConnectionLabel() {
   const status = document.querySelector(roomData?.status === 'playing' ? '#gameRtcStatus' : '#matchConnection');
   if (!status || !roomData || roomData.status === 'finished') return;
   const hosting = roomData.hostUid === me.uid;
-  const players = Object.values(roomData.players || {}).filter(player => player.uid !== me.uid && !player.spectator);
+  const players = Object.values(roomData.players || {}).filter(player => player.uid !== me.uid && !player.spectator && !player.bot);
   const pending = hosting ? players.filter(player => !matchTransport?.ready(player.uid)) : [];
   const connected = hosting ? !pending.length : matchTransport?.ready(roomData.hostUid);
   status.textContent = connected ? '' : hosting
@@ -380,6 +980,7 @@ function isPlayerConnected(uid) {
 }
 
 function hasConnectedTeams() {
+  if (roomData?.config?.fillWithBots) return true;
   const players = Object.values(roomData?.players || {});
   return ['blue', 'red'].every(team => players.some(player =>
     player.team === team && !player.spectator && isPlayerConnected(player.uid)));
@@ -448,7 +1049,7 @@ function connectMatch(id) {
   }
   closeMatchTransport();
   transportRoomId = id;
-  const signalRef = (uid, part) => ref(db, `admball/signals/${id}/${uid}/${part}`);
+  const signalRef = (uid, part) => ref(db, `${signalPathFor(id)}/${uid}/${part}`);
   matchTransport = createMatchTransport({
     uid: me.uid,
     hostUid: roomData.hostUid,
@@ -471,7 +1072,7 @@ function connectMatch(id) {
   });
   reconnectTimer = setInterval(() => {
     if (roomId === id && roomData?.status !== 'finished') {
-      matchTransport.sync(Object.keys(roomData.players || {}));
+      matchTransport.sync(Object.values(roomData.players || {}).filter(player => !player.bot).map(player => player.uid));
       updateConnectionLabel();
     }
   }, 2000);
@@ -482,7 +1083,7 @@ async function sharePenaltyAvatar(id, uid) {
     const snapshot = await get(ref(db, `users/${uid}/avatarConfig`));
     if (roomId !== id || me?.uid !== uid) return;
     const config = snapshot.val();
-    await runTransaction(ref(db, `admball/rooms/${id}/players/${uid}`), current => {
+    await runTransaction(ref(db, `${roomPathFor(id)}/players/${uid}`), current => {
       if (!current || roomId !== id || me?.uid !== uid) return;
       if (JSON.stringify(current.avatarConfig ?? null) === JSON.stringify(config)) return;
       const next = { ...current };
@@ -496,10 +1097,11 @@ async function sharePenaltyAvatar(id, uid) {
 }
 
 function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = false) {
+  roomId = id;
   stopRoom?.();
   cancelRoomDisconnect();
   let avatarRequested = false;
-  stopRoom = onValue(ref(db, `admball/rooms/${id}`), snapshot => {
+  stopRoom = onValue(ref(db, roomPathFor(id)), snapshot => {
     const next = snapshot.val();
     if (!next) {
       returnToRoomList();
@@ -515,6 +1117,7 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
     }
     roomData = next;
     if (next.status === 'finished') {
+      if (!duelMode && !isTournament) void recordHumanResult(id, next);
       stopRoom?.();
       stopRoom = null;
       if (!next.temporaryResult || next.hostUid !== me.uid) cancelRoomDisconnect();
@@ -527,7 +1130,7 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
     }
     else if (next.transport === 'webrtc') {
       connectMatch(id);
-      matchTransport?.sync(Object.keys(next.players || {}));
+      matchTransport?.sync(Object.values(next.players || {}).filter(player => !player.bot).map(player => player.uid));
     }
     if (penaltyMode && !avatarRequested && next.players?.[me.uid] && !next.players[me.uid].spectator) {
       avatarRequested = true;
@@ -536,6 +1139,13 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
     syncMyAppearance();
     if (next.status === 'playing') showGame();
     else {
+      if (raf) {
+        matchInputs.clear();
+        liveActions.clear();
+        actionTimes.clear();
+        document.querySelector('#goalBanner')?.classList.remove('show');
+        document.querySelector('#coinReveal')?.remove();
+      }
       setMatchAudio(false);
       cancelAnimationFrame(raf);
       raf = 0;
@@ -544,13 +1154,17 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
       showRoom();
     }
     updateConnectionLabel();
+  }, error => {
+    if (roomId !== id || leavingRoom) return;
+    returnToRoomList();
+    alert(isPrivateRoomId(id) ? 'A sala privada foi encerrada ou o acesso expirou.' : error.message);
   });
   if (!isTournament) armRoomDisconnect(id, isHost);
 }
 
 function armRoomDisconnect(id, host) {
-  const roomPath = `admball/rooms/${id}`;
-  const paths = host ? [`admball/signals/${id}`, roomPath] : [`${roomPath}/players/${me.uid}`];
+  const roomPath = roomPathFor(id);
+  const paths = host ? [signalPathFor(id), roomPath] : [`${roomPath}/players/${me.uid}`];
   const operations = paths.map(path => onDisconnect(ref(db, path)));
   roomDisconnect = { id, operations };
   for (const operation of operations) {
@@ -583,6 +1197,84 @@ function showRoom(){
     <footer class="lobby-footer"><div class="lobby-ready-copy"><span class="ready-light ${ready?'ready':''}"></span><span><strong>${!waiting?'Placar final':ready?'Os dois times estão em campo':'Falta alguém no time adversário'}</strong><small>${waiting&&ready?'O anfitrião pode iniciar a partida':`${blue.length} no azul · ${red.length} no vermelho`}</small></span></div>${host&&waiting?`<button class="lobby-start" id="start" ${ready?'':'disabled'}><span>COMEÇAR PARTIDA</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>`:`<span class="host-wait">${waiting?'Aguardando o anfitrião iniciar':'Partida encerrada'}</span>`}</footer>
   </section>`;
   document.querySelector('#back').onclick = leaveRoom;
+  if (!duelMode && waiting && !tournamentMatch) {
+    const options = root.querySelector('.room-match-options');
+    const config = roomData.config;
+    if (options && config) {
+      options.innerHTML = `<span>${esc(soloFormats[config.format])} · ${esc(ballModels[config.ballModel])} ·
+        ${config.kingCourt ? 'Rei da Quadra' : config.series === 'bestOfThree' ? 'Melhor de 3' : 'Jogo único'}${config.fillWithBots ? ' · Vagas com IA' : ''}</span>`
+        + (host ? '<label>Cara ou coroa<select id="coinPick"><option>Cara</option><option>Coroa</option></select></label>' : '');
+      const coinSelect = options.querySelector('#coinPick');
+      if (coinSelect) coinSelect.value = roomData.coinPick || 'Cara';
+      const duration = root.querySelector('.lobby-duration-meta');
+      duration.innerHTML = config.format === 'firstToThree'
+        ? '<small>META</small><strong>3 gols</strong>'
+        : `<small>${config.format === 'goldenGoal' ? 'TEMPO MÁXIMO' : 'DURAÇÃO'}</small><strong>${fmt(config.durationSeconds)}</strong>`;
+    }
+    const series = roomData.seriesResults || [];
+    if (series.length) {
+      const summary = document.createElement('p');
+      summary.className = 'status';
+      summary.textContent = series.map((score, index) => `Jogo ${index + 1}: Azul ${score[0]} × ${score[1]} Vermelho`).join(' · ');
+      options?.append(summary);
+      root.querySelectorAll('[data-switch-team]').forEach(button => { button.disabled = true; });
+    }
+    if (config?.kingCourt && options) {
+      const queue = courtQueue(roomData.players);
+      const summary = document.createElement('p');
+      summary.className = 'court-status';
+      const previous = roomData.courtResult;
+      const score = previous?.score;
+      summary.textContent = (score ? `Último duelo: ${score[0]} × ${score[1]} · ` : '')
+        + (previous?.challengerName ? `${previous.challengerName} entrou · ` : '')
+        + (queue.length ? 'Fila: ' + queue.map(player => player.name).join(', ') : 'Fila vazia');
+      options.append(summary);
+      if (myPlayer?.spectator) options.append(makeQueueButton());
+    }
+    if (host && options && !series.length) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'secondary';
+      edit.textContent = 'Editar partida';
+      edit.onclick = () => openFootballRoomSettings(true);
+      if (!roomData.courtRound) options.append(edit);
+      const invitePlayers = document.createElement('button');
+      invitePlayers.type = 'button';
+      invitePlayers.className = 'secondary';
+      invitePlayers.textContent = 'Convidar jogadores';
+      invitePlayers.onclick = () => openSocialDialog(true);
+      options.append(invitePlayers);
+    }
+    if (host && options && isPrivateRoomId(roomId)) {
+      const invite = document.createElement('button');
+      invite.type = 'button';
+      invite.className = 'secondary';
+      invite.textContent = 'Código de convite';
+      invite.onclick = () => {
+        const code = document.createElement('dialog');
+        code.className = 'solo-field-dialog';
+        code.innerHTML = '<form method="dialog"><h2>Código de convite</h2><p>Envie o código a quem você quer convidar.</p><input readonly aria-label="Código de convite"><button class="primary">Fechar</button></form>';
+        code.querySelector('input').value = roomId;
+        code.querySelector('input').onfocus = event => event.currentTarget.select();
+        code.addEventListener('close', () => code.remove(), { once: true });
+        document.body.append(code);
+        code.showModal();
+      };
+      options.append(invite);
+    }
+    if (host && config?.fillWithBots) {
+      const start = root.querySelector('#start');
+      if (start) start.disabled = false;
+    }
+    if (isPrivateRoomId(roomId)) root.querySelector('.lobby-live').textContent = 'SALA PRIVADA';
+  }
+  if (!duelMode) {
+    const status = root.querySelector('.lobby-live');
+    const tools = document.createElement('div');
+    tools.className = 'lobby-control-tools';
+    status.replaceWith(tools);
+    tools.append(status, makeControlSettingsButton('lobbyControlSettings'));
+  }
   if (tournamentMatch) {
     document.querySelector('#back span').textContent = 'Chave';
     document.querySelector('#back').setAttribute('aria-label', 'Voltar à chave');
@@ -609,13 +1301,37 @@ function showRoom(){
   status.setAttribute('role', 'status');
   root.querySelector('.lobby-ready-copy > span:last-child')?.append(status);
 }
+
+function makeQueueButton() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.id = 'courtQueueToggle';
+  const queued = Number.isFinite(roomData.players?.[me.uid]?.courtQueuedAt);
+  button.textContent = queued ? 'Sair da fila' : 'Entrar na fila';
+  button.onclick = async () => {
+    button.disabled = true;
+    const id = roomId;
+    try {
+      await runTransaction(ref(db, `${roomPathFor(id)}/players/${me.uid}`), player => {
+        if (!player?.spectator || roomId !== id || !roomData.config?.kingCourt) return;
+        return { ...player, courtQueuedAt: queued ? null : Date.now() };
+      }, { applyLocally: false });
+    } catch {
+      alert('Não foi possível atualizar sua posição na fila.');
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
 async function updateRoomDuration(seconds,control){
   if(![120,180,300].includes(seconds)||roomData.hostUid!==me.uid||roomData.status!=='waiting')return;
   control.disabled=true;
   try{
-    const latest=(await get(ref(db,`admball/rooms/${roomId}`))).val();
+    const latest=(await get(ref(db,roomPathFor(roomId)))).val();
     if(!latest||latest.hostUid!==me.uid||latest.status!=='waiting')throw new Error('A sala já começou; o tempo não pode mais ser alterado.');
-    await update(ref(db,`admball/rooms/${roomId}`),{duration:seconds,'state/clock':seconds});
+    await update(ref(db,roomPathFor(roomId)),{duration:seconds,'state/clock':seconds});
   }catch(error){alert(error.message||'Não foi possível salvar o tempo da partida.');if(control.isConnected)control.value=String(durationOptionsForRoom())}
   finally{if(control.isConnected)control.disabled=false}
 }
@@ -626,8 +1342,8 @@ function teamSlots(team){
   return slots.join('');
 }
 async function switchTeam(team){
-  if(roomData.status!=='waiting'||!['blue','red'].includes(team))return;
-  try{const latest=(await get(ref(db,`admball/rooms/${roomId}`))).val(),players=latest?.players||{},mine=players[me.uid],count=Object.values(players).filter(p=>p&&!p.spectator&&p.team===team&&p.uid!==me.uid).length;if(latest?.status!=='waiting'){alert('A sala já começou; os times estão fechados.');return}if(count>=(latest.teamSize||1)){alert(`O time ${team==='blue'?'Azul':'Vermelho'} acabou de ficar completo.`);return}await runTransaction(ref(db,`admball/rooms/${roomId}/players/${me.uid}`),current=>({...current,...mine,uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team,spectator:false,joinedAt:current?.joinedAt||mine?.joinedAt||Date.now(),x:team==='blue'?145:655,y:250}));}
+  if(roomData.status!=='waiting'||roomData.seriesResults?.length||!['blue','red'].includes(team))return;
+  try{const latest=(await get(ref(db,roomPathFor(roomId)))).val(),players=latest?.players||{},mine=players[me.uid],count=Object.values(players).filter(p=>p&&!p.spectator&&p.team===team&&p.uid!==me.uid).length;if(latest?.status!=='waiting'){alert('A sala já começou; os times estão fechados.');return}if(count>=(latest.teamSize||1)){alert(`O time ${team==='blue'?'Azul':'Vermelho'} acabou de ficar completo.`);return}await runTransaction(ref(db,`${roomPathFor(roomId)}/players/${me.uid}`),current=>({...current,...mine,uid:me.uid,name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null,team,spectator:false,joinedAt:current?.joinedAt||mine?.joinedAt||Date.now(),x:team==='blue'?145:655,y:250}));}
   catch(error){alert('Não foi possível trocar de time: '+error.message)}
 }
 const COIN_TOSS_MS = 2800;
@@ -668,7 +1384,7 @@ async function changeMatchOption(event) {
   const id = roomId;
   control.disabled = true;
   try {
-    await update(ref(db, 'admball/rooms/' + id), { [control.id]: control.value });
+    await update(ref(db, roomPathFor(id)), { [control.id]: control.value });
   } catch (error) {
     alert('Não foi possível salvar a opção: ' + error.message);
     if (roomId === id && roomData?.status === 'waiting') showRoom();
@@ -701,7 +1417,7 @@ function paintSpectators() {
 async function startMatch(pick) {
   if (!roomData || roomData.hostUid !== me.uid || roomData.status !== 'waiting') return;
   const players = Object.values(roomData.players || {}).filter(player => !player.spectator);
-  if (!['blue', 'red'].every(team => players.some(player => player.team === team))) {
+  if (!roomData.config?.fillWithBots && !['blue', 'red'].every(team => players.some(player => player.team === team))) {
     alert('É preciso ter um jogador em cada time.');
     return;
   }
@@ -720,13 +1436,13 @@ async function startMatch(pick) {
   const duel = duelMode ? (ticMode ? newTicTacToe() : newShootout(startedAt)) : null;
   finishRetryAfter = 0;
   penaltyChoices.clear();
-  const result = await runTransaction(ref(db, `admball/rooms/${id}`), current => {
+  const result = await runTransaction(ref(db, roomPathFor(id)), current => {
     if (roomId !== id || current?.hostUid !== me.uid || current.status !== 'waiting') return;
     const roster = Object.values(current.players || {}).filter(player => !player.spectator);
     const cap = current.teamSize || 1;
     const ready = ['blue', 'red'].every(team => {
       const members = roster.filter(player => player.team === team);
-      return members.length <= cap && members.some(player => isPlayerConnected(player.uid));
+      return members.length <= cap && (current.config?.fillWithBots || members.some(player => isPlayerConnected(player.uid)));
     });
     if (!ready) return;
     if (duel && roster.length !== 2) return;
@@ -734,12 +1450,27 @@ async function startMatch(pick) {
     const hostTeam = current.players[me.uid].team;
     const kickoffTeam = coinFace === pick ? hostTeam : otherTeam(hostTeam);
     const kickoffAt = startedAt + COIN_TOSS_MS;
+    const lineups = current.config?.fillWithBots ? fillBotSlots(current.players, cap) : current.players;
+    const lineup = activeLineup(lineups);
+    const previous = current.humanSession;
+    const rules = rulesSignature(current.config);
+    const incomplete = lineup.length !== cap * 2 ||
+      lineup.some(player => player.bot || !isPlayerConnected(player.uid)) ||
+      Boolean(previous && (previous.incomplete || previous.rules !== rules || !sameLineup(previous.lineup, lineup)));
     return {
-      ...current, status: 'playing', startedAt: kickoffAt, endsAt: kickoffAt + current.duration * 1000,
+      ...current, players: lineups, status: 'playing', startedAt: kickoffAt, endsAt: kickoffAt + current.duration * 1000,
+      ...(current.config?.fillWithBots ? {
+        usedBots: Boolean(current.usedBots || Object.values(lineups).some(player => player.bot)),
+      } : {}),
+      ...(!current.tournamentId ? { humanSession: {
+        lineup: previous?.lineup ?? lineup, rules: previous?.rules ?? rules,
+        startedAt: previous?.startedAt ?? kickoffAt, incomplete,
+      } } : {}),
       state: {
-        positions: kickoff(current.players, fieldMode(current.teamSize)),
+        positions: kickoff(lineups, fieldMode(current.config?.field?.size ?? current.teamSize)),
         ball: { x: 0, y: 0, vx: 0, vy: 0 },
         score: [0, 0], coinFace, countdown: 3, kickoffTeam, kickoffTime: 7, clock: current.duration,
+        tracksPlayerGoals: true,
       },
     };
   }, { applyLocally: false });
@@ -747,8 +1478,14 @@ async function startMatch(pick) {
     throw new Error('Confira o limite de vagas e se há jogadores conectados nos dois times.');
   }
 }
-function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){setMatchAudio(true);last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();}
+function showGame(){if(ticMode){showTicGame();return}if(penaltyMode){showPenaltyGame();return}root.style.display='none';const g=document.querySelector('#game');g.style.display='block';g.classList.toggle('spectating',!!roomData.players?.[me.uid]?.spectator);prepareGameScene();paintSpectators();g.dataset.ballModel = selectedBall();if(!raf){setMatchAudio(true);last=0;frames=fpsSince=accumulator=goalPause=0;latestTouch=null;lastWrite=0;raf=requestAnimationFrame(tick)}const goal=roomData.state?.goalEvent;if(goal?.id&&goal.id!==seenGoalEventId){showGoalCard(goal)}document.querySelector('#clock').textContent=fmt(Math.ceil(roomData.state?.clock ?? roomData.duration));updateScoreboard(roomData.state?.score);updateScoreIdentities();
+  g.querySelector('#courtQueueToggle')?.remove();
+  if (roomData.config?.kingCourt && roomData.players?.[me.uid]?.spectator) g.querySelector('.game-topbar').append(makeQueueButton());
+}
 function fmt(n){return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
+function currentFootballField() {
+  return fieldMode(roomData.config?.field?.size ?? roomData.teamSize);
+}
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
   if (!scene) {
@@ -764,10 +1501,12 @@ function prepareGameScene(){
     scene.append(aim);
     pitch.append(scene);
   }
-  const mode = fieldMode(roomData.teamSize);
-  if (scene.dataset.mode !== String(mode.width)) {
-    scene.dataset.mode = mode.width;
-    drawPitch(scene.querySelector('svg'), mode);
+  const mode = currentFootballField();
+  const appearance = roomData.config?.field || {};
+  const key = [mode.width, appearance.turf, appearance.lighting].join(':');
+  if (scene.dataset.mode !== key) {
+    scene.dataset.mode = key;
+    drawPitch(scene.querySelector('svg'), mode, appearance);
   }
   if(!document.querySelector('.goal-banner')){const banner=document.createElement('div');banner.className='goal-banner';banner.id='goalBanner';banner.setAttribute('aria-live','polite');document.querySelector('#game').append(banner)}
   if (!raf) { cameraSize = null; applyCamera(null, 0); }
@@ -778,7 +1517,7 @@ window.addEventListener('resize', () => { cameraSize = null; });
 function applyCamera(position, dt) {
   const scene = document.querySelector('#pitchScene');
   if (!scene) return;
-  const bounds = pitchBounds(fieldMode(roomData.teamSize));
+  const bounds = pitchBounds(currentFootballField());
   if (!cameraSize) {
     const viewport = scene.parentElement;
     const spectator = document.querySelector('#game').classList.contains('spectating');
@@ -864,13 +1603,17 @@ function queueAction(uid, kind) {
 function tick(t) {
   raf = requestAnimationFrame(tick);
   if (leavingRoom || roomData?.status !== 'playing') return;
+  if (roomData.config && !roomData.localSolo && finalizingMatch === roomId) {
+    last = t;
+    return;
+  }
   if (tournamentWaiting()) { last = t; return; }
   const dt = last ? Math.min((t - last) / 1000, .083) : 0;
   last = t;
   const { players, state, hostUid } = roomData;
   const mine = players[me.uid];
   const playing = mine && !mine.spectator;
-  const mode = fieldMode(roomData.teamSize);
+  const mode = currentFootballField();
   updatePing(t, hostUid);
   const tossing = paintCoinToss(state);
   if (tossing) {
@@ -906,7 +1649,10 @@ function tick(t) {
   if (hostUid === me.uid && tournamentDecided) void finishMatch(state.score);
   if (hostUid === me.uid && !countingDown && !tournamentDecided) {
     for (const uid of Object.keys(state.positions)) if (!players[uid] || players[uid].spectator) delete state.positions[uid];
-    for (const [uid, input] of matchInputs) if (t - input.time > 300) matchInputs.delete(uid);
+    if (roomData.config?.fillWithBots) driveSoloPlayers(roomData, mode, matchInputs, queueAction, t);
+    for (const [uid, input] of matchInputs) {
+      if (!players[uid]?.bot && t - input.time > 300) matchInputs.delete(uid);
+    }
     if (state.kickoffTeam) {
       state.kickoffTime = Math.max(0, (state.kickoffTime ?? 7) - dt);
       if (!state.kickoffTime) {
@@ -932,6 +1678,11 @@ function tick(t) {
       if (team) {
         state.score[team === 'blue' ? 0 : 1]++;
         const ownGoal = Boolean(latestTouch && players[latestTouch.uid]?.team !== team);
+        if (state.tracksPlayerGoals && latestTouch && !ownGoal) {
+          const uid = latestTouch.uid;
+          state.playerGoals ??= {};
+          state.playerGoals[uid] = (state.playerGoals[uid] || 0) + 1;
+        }
         const goalEvent = {
           id: crypto.randomUUID(), team, scorerUid: latestTouch?.uid,
           assistUid: ownGoal ? null : latestTouch?.assistUid, ownGoal,
@@ -955,10 +1706,16 @@ function tick(t) {
       }
     }
     const clock = Math.ceil(state.clock ?? roomData.duration);
+    if (roomData.config && footballMatchEnded(state, roomData.config.format)) {
+      updateScoreboard(state.score);
+      if (roomData.localSolo) finishSoloMatch();
+      else void finishMatch(state.score);
+      return;
+    }
     if (t - lastWrite >= 50) {
       lastWrite = t;
       writeState({});
-      if (clock === 0 && (!roomData.tournamentId || state.score[0] !== state.score[1])) void finishMatch(state.score);
+      if (!roomData.config && clock === 0 && (!roomData.tournamentId || state.score[0] !== state.score[1])) void finishMatch(state.score);
     }
   }
   if (!fpsSince) fpsSince = t;
@@ -980,8 +1737,10 @@ function tick(t) {
   paintActors(players);
   paintKickoffAndAim(state, mine, mode);
   applyCamera(playing ? position : null, dt);
-  document.querySelector('#clock').textContent = roomData.tournamentId && state.clock <= 0 && state.score[0] === state.score[1]
-    ? 'Gol de ouro' : fmt(Math.ceil(state.clock ?? roomData.duration));
+  const clockText = fmt(Math.ceil(state.clock ?? roomData.duration));
+  document.querySelector('#clock').textContent = roomData.config?.format === 'firstToThree'
+    ? 'Até 3 gols' : state.overtime ? `Gol de ouro · ${clockText}`
+    : roomData.tournamentId && state.clock <= 0 && state.score[0] === state.score[1] ? 'Gol de ouro' : clockText;
   updateScoreboard(state.score);
 }
 function writeState(values) {
@@ -990,6 +1749,7 @@ function writeState(values) {
     playMatchSound('goal');
     showGoalCard(values.goalEvent);
   }
+  if (roomData.localSolo) return;
   matchTransport?.broadcast({ type: 'snapshot', sequence: ++matchSequence, state }, Boolean(values.goalEvent));
   saveTournamentCheckpoint();
 }
@@ -1029,7 +1789,7 @@ async function saveTournamentCheckpoint(force = false) {
   checkpointAt = Date.now() + 5000;
   const state = JSON.parse(JSON.stringify(roomData.state));
   state.tournamentSavedAt = pausedTournamentAt || Date.now();
-  await set(ref(db, `admball/rooms/${roomId}/state`), state)
+  await set(ref(db, `${roomPathFor(roomId)}/state`), state)
     .catch(error => console.warn('ADMBall: não foi possível salvar o ponto de retomada', error));
 }
 
@@ -1042,24 +1802,59 @@ async function finishMatch(score) {
   const state = { score: [...score], clock: 0, ...(attempts ? { attempts } : {}) };
   const finishedAt = Date.now();
   const tournamentId = roomData.tournamentId;
+  const matchState = roomData.state;
+  const format = MATCH_FORMATS[roomData.config?.format];
+  const finishReason = matchState.overtime && score[0] !== score[1] ? 'golden_goal'
+    : format?.goalTarget && Math.max(...score) >= format.goalTarget ? 'goal_target' : 'time_limit';
   try {
     if (tournamentId) {
       await callTournament('finish', { id: tournamentId, roomId: id, score: state.score, attempts });
       return;
     }
-    if (!websitePenalty && roomDisconnect?.id === id) await cancelRoomDisconnect();
-    const result = await runTransaction(ref(db, `admball/rooms/${id}`), current => {
+    const result = await runTransaction(ref(db, roomPathFor(id)), current => {
       if (current?.hostUid !== uid || current.status !== 'playing') return;
+      if (current.config?.kingCourt) return rotateCourt(current, [...score], finishedAt);
+      if (current.humanSession) {
+        const session = current.humanSession;
+        const lineup = activeLineup(current.players);
+        current = { ...current, humanSession: {
+          ...session, incomplete: session.incomplete || session.rules !== rulesSignature(current.config) ||
+            !sameLineup(session.lineup, lineup) || lineup.some(player => player.bot || !isPlayerConnected(player.uid)),
+        } };
+      }
       const roster = Object.values(current.players || {}).filter(player => !player.spectator);
+      const gameGoals = matchState.tracksPlayerGoals ? (matchState.playerGoals || {}) : null;
+      const playerGoals = { ...(current.playerGoals || {}) };
+      if (gameGoals) for (const player of roster) {
+        const goals = gameGoals[player.uid];
+        if (!player.bot && Number.isSafeInteger(goals) && goals > 0) playerGoals[player.uid] = (playerGoals[player.uid] || 0) + goals;
+      }
+      if (current.config?.series === 'bestOfThree') {
+        const seriesResults = [...(current.seriesResults || []), [...score]];
+        const wins = [0, 0];
+        for (const [blue, red] of seriesResults) {
+          if (blue !== red) wins[blue > red ? 0 : 1]++;
+        }
+        if (seriesResults.length < 3 && Math.max(...wins) < 2) {
+          const players = Object.fromEntries(Object.entries(current.players).filter(([, player]) => !player.bot));
+          return { ...current, status: 'waiting', players, seriesResults, ...(gameGoals ? { playerGoals } : {}),
+            state: { score: [0, 0], clock: current.duration } };
+        }
+        state.score = wins;
+        current = { ...current, seriesResults };
+      }
       const resultTeams = Object.fromEntries(['blue', 'red'].map(team => [
         team, roster.filter(player => player.team === team).map(player => player.name || 'Jogador'),
       ]));
-      return { ...current, status: 'finished', finishedAt, state, resultTeams, ...(websitePenalty ? { temporaryResult: true } : {}) };
+      return { ...current, status: 'finished', finishedAt, state, resultTeams,
+        ...(gameGoals ? { playerGoals, tracksPlayerGoals: true } : {}),
+        ...(!duelMode ? { finishReason } : {}), ...(websitePenalty ? { temporaryResult: true } : {}) };
     }, { applyLocally: false });
-    if (result.committed) {
-      await remove(ref(db, `admball/signals/${id}`)).catch(console.warn);
+    if (result.committed && result.snapshot.val()?.status === 'finished') {
+      if (!websitePenalty && roomDisconnect?.id === id) await cancelRoomDisconnect();
+      await remove(ref(db, signalPathFor(id))).catch(console.warn);
       if (websitePenalty) {
-        await remove(ref(db, `admball/rooms/${id}`));
+        await remove(ref(db, roomPathFor(id)));
         if (roomDisconnect?.id === id) await cancelRoomDisconnect();
       }
     }
@@ -1071,6 +1866,23 @@ async function finishMatch(score) {
     console.warn('ADMBall: não foi possível salvar o resultado', error);
   } finally {
     if (finalizingMatch === id) finalizingMatch = null;
+  }
+}
+
+async function recordHumanResult(id, room) {
+  const user = auth.currentUser;
+  const result = humanResult(room, id);
+  if (!user || !result || !Object.hasOwn(result.participants, user.uid)) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admball-result', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: id }), signal: AbortSignal.timeout(8000),
+      });
+      if (response.status < 500) return;
+    } catch { /* Retry a temporary connection failure. */ }
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
   }
 }
 let lastWrite=0;
@@ -1151,7 +1963,8 @@ function showMatchResult(match, onReturn) {
   dialog.setAttribute('aria-labelledby', 'matchResultTitle');
   dialog.innerHTML = `<h2 id="matchResultTitle">Fim de jogo</h2>
     <div class="match-result-score">${team('blue', blue)}${team('red', red)}</div>
-    <p>${winner}</p><form method="dialog"><button class="primary">${onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
+    ${match.seriesResults?.length ? `<p>${match.seriesResults.map(([a, b], i) => `Jogo ${i + 1}: ${a} × ${b}`).join(' · ')}</p>` : ''}
+    <p>${winner}</p><form method="dialog"><button class="primary">${match.localSolo ? 'Voltar à configuração' : onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
   dialog.addEventListener('close', () => {
     dialog.remove();
     onReturn?.();
@@ -1181,7 +1994,7 @@ function returnToRoomList() {
 
 function paintActors(players){
   const layer=document.querySelector('#actors'),orb=document.querySelector('#matchBall');if(!layer||!orb)return;const active=new Set();
-  const bounds = pitchBounds(fieldMode(roomData.teamSize));
+  const bounds = pitchBounds(currentFootballField());
   for(const p of Object.values(players||{})){
     if(p.spectator)continue;
     active.add(p.uid);let el=actorNodes.get(p.uid);if(!el){el=document.createElement('div');actorNodes.set(p.uid,el);layer.append(el)}
@@ -1256,6 +2069,10 @@ let leavingRoom = false;
 async function leaveRoom() {
   const id = roomId;
   if (!id || leavingRoom) return;
+  if (roomData?.localSolo) {
+    if (roomData.status === 'playing' && confirm('Sair da partida agora?')) exitSoloMatch();
+    return;
+  }
   if (roomData?.status === 'finished') return;
   if (finalizingMatch === id || (roomData?.status === 'playing' && roomData.state?.phase === 'finished')) return;
   if (roomData?.tournamentId) {
@@ -1273,9 +2090,9 @@ async function leaveRoom() {
   leavingRoom = true;
   try {
     const isHost = roomData?.hostUid === me.uid;
-    const target = ref(db, isHost ? `admball/rooms/${id}` : `admball/rooms/${id}/players/${me.uid}`);
+    const target = ref(db, isHost ? roomPathFor(id) : `${roomPathFor(id)}/players/${me.uid}`);
     if (isHost) {
-      await remove(ref(db, `admball/signals/${id}`)).catch(console.warn);
+      await remove(ref(db, signalPathFor(id))).catch(console.warn);
       try {
         await remove(target);
       } catch {
@@ -1294,6 +2111,30 @@ async function leaveRoom() {
 }
 document.querySelector('#leave').onclick=leaveRoom;
 const gameSurface = document.querySelector('#game');
+const personalControls = createControlSettings(
+  gameSurface.querySelector('.actions'),
+  async uid => (await get(ref(db, `admball/controlPreferences/${uid}`))).val(),
+  (uid, value) => set(ref(db, `admball/controlPreferences/${uid}`), value),
+);
+
+function makeControlSettingsButton(id) {
+  const button = document.createElement('button');
+  button.id = id;
+  button.type = 'button';
+  button.className = 'control-settings-trigger';
+  button.setAttribute('aria-label', 'Meus controles');
+  button.title = 'Meus controles';
+  button.textContent = '⚙';
+  button.onclick = () => {
+    if (auth.currentUser?.uid === me?.uid) void personalControls.load(me.uid);
+    releaseDirection();
+    sprintHeld = false;
+    sprintPointerId = null;
+    personalControls.open(button);
+  };
+  return button;
+}
+if (!duelMode) gameSurface.querySelector('.game-topbar').append(makeControlSettingsButton('matchControlSettings'));
 const pad = document.querySelector('#pad');
 const knob = document.querySelector('#knob');
 let directionTouch = null;
@@ -1383,28 +2224,54 @@ for (const [id, kind] of [['kick', 'shot'], ['power', 'power']]) {
   button.onclick = event => { if (event.detail === 0) act(); };
 }
 
-const reactions = ['👏', '🔥', '😮', '😂', '🙌', '⚽'];
+const reactions = ['👏', '🔥', '😮', '😂', '🙌', '⚽', '🤝', '🧤'];
 const reactionTimes = new Map();
+let lastReactionSent = -Infinity;
+let lastChatSent = -Infinity;
+function matchCommsMuted(kind) {
+  try { return localStorage.getItem(`admball.comms.${me?.uid}.${kind}`) === 'muted'; }
+  catch { return false; }
+}
+
+function muteControl(kind, copy, onMute) {
+  const label = document.createElement('label');
+  label.className = 'match-comms-setting';
+  const toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  label.append(toggle, copy);
+  toggle.onchange = () => {
+    try { localStorage.setItem(`admball.comms.${me?.uid}.${kind}`, toggle.checked ? 'muted' : 'on'); } catch {}
+    if (toggle.checked) onMute();
+  };
+  return { label, toggle };
+}
 const reactionToggle = document.querySelector('#reactionToggle');
 const reactionMenu = document.querySelector('#reactionMenu');
 reactionToggle.onclick = () => {
   reactionMenu.hidden = !reactionMenu.hidden;
   reactionToggle.setAttribute('aria-expanded', String(!reactionMenu.hidden));
+  reactionMute.toggle.checked = matchCommsMuted('reaction');
 };
 for (const emoji of reactions) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = emoji;
-  button.setAttribute('aria-label', ({'👏':'Aplausos','🔥':'Fogo','😮':'Surpresa','😂':'Risada','🙌':'Comemoração','⚽':'Futebol'})[emoji]);
+  button.setAttribute('aria-label', ({'👏':'Aplausos','🔥':'Fogo','😮':'Surpresa','😂':'Risada','🙌':'Comemoração','⚽':'Futebol','🤝':'Cumprimento','🧤':'Defesa'})[emoji]);
   button.onclick = () => {
     reactionMenu.hidden = true;
     reactionToggle.setAttribute('aria-expanded', 'false');
-    if (roomData?.status !== 'playing') return;
+    const now = performance.now();
+    if (roomData?.status !== 'playing' || now - lastReactionSent < 2500) return;
+    lastReactionSent = now;
     if (roomData.hostUid === me.uid) sendReaction(me.uid, emoji);
     else matchTransport?.send(roomData.hostUid, { type: 'reaction', emoji }, true);
   };
   reactionMenu.append(button);
 }
+const reactionMute = muteControl('reaction', 'Silenciar reações recebidas', () => {
+  document.querySelectorAll('.actor-reaction').forEach(node => node.remove());
+});
+reactionMenu.append(reactionMute.label);
 
 function sendReaction(uid, emoji) {
   if (!reactions.includes(emoji) || !roomData.players?.[uid]) return;
@@ -1416,7 +2283,7 @@ function sendReaction(uid, emoji) {
 }
 
 function showReaction(uid, emoji) {
-  if (!reactions.includes(emoji) || !roomData.players?.[uid]) return;
+  if (!reactions.includes(emoji) || !roomData.players?.[uid] || (uid !== me.uid && matchCommsMuted('reaction'))) return;
   const actor = actorNodes.get(uid);
   if (!actor || actor.hidden) return;
   actor.querySelector('.actor-reaction')?.remove();
@@ -1573,6 +2440,7 @@ function resetChat() {
 }
 
 function updatePing(now, hostUid) {
+  if (roomData.localSolo) return;
   if (hostUid === me.uid) {
     pingMetric.textContent = 'Ping 0 ms';
     return;
@@ -1595,7 +2463,7 @@ function chatMessage(text) {
 function showChat(uid, text) {
   const player = roomData.players?.[uid];
   const message = chatMessage(text);
-  if (!player || !message) return;
+  if (!player || !message || (uid !== me.uid && matchCommsMuted('chat'))) return;
   const row = document.createElement('li');
   const author = document.createElement('div');
   author.className = 'chat-author';
@@ -1633,7 +2501,7 @@ function showChat(uid, text) {
 function relayChat(uid, text) {
   const message = chatMessage(text);
   const now = performance.now();
-  if (!message || !roomData.players?.[uid] || now - (chatTimes.get(uid) ?? -Infinity) < 500) return;
+  if (!message || !roomData.players?.[uid] || now - (chatTimes.get(uid) ?? -Infinity) < 1500) return;
   chatTimes.set(uid, now);
   showChat(uid, message);
   matchTransport?.broadcast({ type: 'chat', uid, text: message }, true);
@@ -1641,11 +2509,17 @@ function relayChat(uid, text) {
 
 function sendChat(text) {
   if (duelMode || roomData?.status !== 'playing' || !chatMessage(text)) return false;
+  const now = performance.now();
+  if (now - lastChatSent < 1500) {
+    chatStatus.textContent = 'Aguarde um instante para enviar outra mensagem.';
+    return false;
+  }
   if (roomData.hostUid === me.uid) relayChat(me.uid, text);
   else if (!matchTransport?.send(roomData.hostUid, { type: 'chat', text }, true)) {
     chatStatus.textContent = 'Aguardando conexão com o anfitrião.';
     return false;
   }
+  lastChatSent = now;
   chatStatus.textContent = '';
   return true;
 }
@@ -1656,14 +2530,21 @@ chatForm.onsubmit = event => {
 };
 chatPanel.addEventListener('toggle', () => {
   if (chatPanel.open) {
+    chatMute.toggle.checked = matchCommsMuted('chat');
     chatPanel.classList.remove('has-unread');
     chatMessages.scrollTop = chatMessages.scrollHeight;
   }
 });
-for (const text of ['Boa jogada!', 'Quase!', 'Que defesa!', 'Bora!']) {
+for (const text of ['Boa!', 'Toca!', 'Minha!', 'Volta!', 'Que defesa!', 'Foi mal!', 'Boa partida!']) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = text;
   button.onclick = () => sendChat(text);
   document.querySelector('#quickChat').append(button);
 }
+const chatMute = muteControl('chat', 'Silenciar mensagens recebidas', () => {
+  chatMessages.replaceChildren();
+  spectatorChat.replaceChildren();
+  document.querySelectorAll('.actor-chat').forEach(node => node.remove());
+});
+document.querySelector('#quickChat').after(chatMute.label);

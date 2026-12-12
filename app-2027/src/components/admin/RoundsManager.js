@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { get, onValue, push, ref, remove, set, update } from 'firebase/database';
@@ -81,6 +81,10 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
   const [finalizeError, setFinalizeError] = useState('');
   const [finalizeOptions, setFinalizeOptions] = useState({ superliga: true, supercopa: true });
   const [supercopaLinkFound, setSupercopaLinkFound] = useState(false);
+  const [finalizePendingMatches, setFinalizePendingMatches] = useState(0);
+
+  const syncLiveScoresRef = useRef(syncLiveScores);
+  useEffect(() => { syncLiveScoresRef.current = syncLiveScores; });
 
   useEffect(() => {
     const stopRounds = onValue(ref(database, ROUND_PATH), (snapshot) => {
@@ -257,10 +261,7 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
     const isFinalizing = Boolean(editingKey && Number(form.status) === 2);
     if (isFinalizing && !confirmFinalize) {
       const incompleteResults = sortedMatches.filter((match) => !isCompleteFinalResult(match.finalResult));
-      if (incompleteResults.length) {
-        setFormError(`Ainda faltam resultados oficiais em ${incompleteResults.length} jogo(s). Sincronize ou informe os placares antes de concluir e calcular a pontuação.`);
-        return;
-      }
+      setFinalizePendingMatches(incompleteResults.length);
       let linkedSupercopaRound = false;
       if (tournamentConfig.supercopa?.enabled) {
         const snapshot = await get(ref(database, `tournaments/supercopa/${SEASON}/groupRounds`));
@@ -467,19 +468,30 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
     } catch (cause) { Alert.alert('Falha ao excluir', cause?.message || 'Não foi possível excluir a rodada.'); }
   }
 
-  async function syncLiveScores(round) {
-    const isActiveRound = Number(round.status) === 1;
-    if (syncingRoundKey || !isActiveRound) return;
+  async function syncLiveScores(round, { silentIfCurrent = false } = {}) {
+    if (syncingRoundKey) return;
     setSyncingRoundKey(round.key);
     try {
+      const latestSnapshot = await get(ref(database, `${ROUND_PATH}/${round.key}`));
+      if (!latestSnapshot.exists()) {
+        Alert.alert('Rodada não encontrada', 'Atualize a lista e tente novamente.');
+        return;
+      }
+      round = { ...latestSnapshot.val(), key: round.key };
+      const isActiveRound = Number(round.status) === 1;
+      const isCompletedRound = Number(round.status) === 2;
+      if (!isActiveRound && !isCompletedRound) {
+        Alert.alert('Rodada não iniciada', 'Coloque a rodada em andamento antes de processar os placares.');
+        return;
+      }
       const now = currentTimestamp();
       const targets = toArray(round.matches).map((match, index) => ({ match, index }))
         .filter(({ match }) => match?.apiProvider === 'espn' && match.apiFixtureId && match.apiLeagueCode && (isActiveRound
           ? (!match.finalResult || match.playerGoalSynced !== true || ['LIVE', 'HT'].includes(match.liveStatus))
-          : Boolean(match.finalResult)))
+          : (!match.finalResult || match.playerGoalSynced !== true) && match.needsManualReview !== true && !['CANC', 'PST'].includes(match.liveStatus)))
         .filter(({ match }) => !isActiveRound || isReadyForScoreSync(match.timestamp, now));
-      if (!targets.length) {
-        Alert.alert('Sem partidas ESPN para conferir', 'Não encontrei jogos finalizados desta rodada com dados de gols e assistências na ESPN.');
+      if (!targets.length && isActiveRound) {
+        if (!silentIfCurrent) Alert.alert('Rodada atualizada', 'Não há placares ou estatísticas de artilheiros pendentes nesta rodada.');
         return;
       }
 
@@ -525,19 +537,17 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
         const homeScore = parseScore(home.score);
         const awayScore = parseScore(away.score);
         let changed = false;
-        if (isActiveRound) {
-          if (match.liveStatus !== liveStatus) { updates[`${path}/liveStatus`] = liveStatus; changed = true; }
-          if (event.status?.period !== undefined && match.elapsed !== event.status.period) { updates[`${path}/elapsed`] = event.status.period; changed = true; }
-          const liveClock = String(event.status?.displayClock || event.status?.clock || '');
-          if (match.liveClock !== liveClock) { updates[`${path}/liveClock`] = liveClock || null; changed = true; }
-          if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
-            updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
-            changed = true;
-          }
+        if (match.liveStatus !== liveStatus) { updates[`${path}/liveStatus`] = liveStatus; changed = true; }
+        if (event.status?.period !== undefined && match.elapsed !== event.status.period) { updates[`${path}/elapsed`] = event.status.period; changed = true; }
+        const liveClock = String(event.status?.displayClock || event.status?.clock || '');
+        if (match.liveClock !== liveClock) { updates[`${path}/liveClock`] = liveClock || null; changed = true; }
+        if (homeScore !== null && awayScore !== null && (match.liveScore?.home !== homeScore || match.liveScore?.away !== awayScore)) {
+          updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
+          changed = true;
         }
-        if (isActiveRound) updates[`${path}/lastScoreSyncAt`] = now;
+        updates[`${path}/lastScoreSyncAt`] = now;
 
-        if (isActiveRound && liveStatus === 'FT') {
+        if (liveStatus === 'FT') {
           if (hasExtraTimeOrPenalties(event)) {
             if (match.needsManualReview !== true) {
               updates[`${path}/needsManualReview`] = true;
@@ -559,7 +569,7 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
       });
 
       const summaryTargets = [...eventMap.entries()]
-        .filter(([, value]) => ['LIVE', 'HT', 'FT'].includes(value.liveStatus) && (!isActiveRound || !value.match.playerGoalSynced || ['LIVE', 'HT'].includes(value.liveStatus)))
+        .filter(([, value]) => ['LIVE', 'HT', 'FT'].includes(value.liveStatus) && (!value.match.playerGoalSynced || ['LIVE', 'HT'].includes(value.liveStatus)))
         .map(([index, value]) => ({ index, ...value }));
       let failedSummaries = 0;
       const summaries = await mapConcurrent(summaryTargets, 6, async (target) => {
@@ -595,13 +605,50 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
       if (Object.keys(updates).length) {
         if (finalized > 0) await createRoundBackup(round.key, round, 'sync-espn-final-results');
         updates[`${ROUND_PATH}/${round.key}/lastScoreSyncAt`] = now;
-        await update(ref(database), updates);
       }
+      const processedMatches = toArray(round.matches).map((match, index) => {
+        const event = eventMap.get(index);
+        if (!event || event.liveStatus !== 'FT' || hasExtraTimeOrPenalties(event.event)) return match;
+        const competitors = event.event.competitions?.[0]?.competitors || [];
+        const home = competitors.find((item) => item.homeAway === 'home') || competitors[0] || {};
+        const away = competitors.find((item) => item.homeAway === 'away') || competitors[1] || {};
+        const homeScore = parseScore(home.score);
+        const awayScore = parseScore(away.score);
+        return homeScore === null || awayScore === null ? match : { ...match, finalResult: { homeScore, awayScore } };
+      });
+      const processedRound = {
+        ...round,
+        matches: processedMatches,
+        playerGoals: successfulSummaries.length ? aggregatePlayerGoals(round.playerGoals || {}, nextByMatch, now) : round.playerGoals,
+      };
+      if (isCompletedRound) {
+        const copaSnapshot = await get(ref(database, `tournaments/supercopa/${SEASON}/groupRounds`));
+        const copaRounds = copaSnapshot.val() || {};
+        const copaEntries = Array.isArray(copaRounds) ? copaRounds : Object.values(copaRounds);
+        const hasLinkedCopaRound = copaEntries.some((item) => item?.sourceRoundId === round.key && [1, 2].includes(Number(item?.status)));
+        const recalculation = await prepareFinalizationUpdates(round.key, processedRound, {
+          superliga: round.tournamentConfig?.superliga?.enabled === true || round.tournaments?.includes?.('superliga'),
+          supercopa: hasLinkedCopaRound && (round.tournamentConfig?.supercopa?.enabled === true || round.tournaments?.includes?.('supercopa')),
+        });
+        Object.assign(updates, recalculation);
+      }
+      if (Object.keys(updates).length) await update(ref(database), updates);
       Alert.alert(isActiveRound ? 'Placar atualizado' : 'Estatísticas atualizadas', `${checked} jogo(s) conferido(s) · ${updated} placar(es) atualizado(s) · ${finalized} resultado(s) final(is) registrado(s) · ${successfulSummaries.length} estatística(s) de artilheiro atualizada(s)${review ? ` · ${review} para revisão manual` : ''}${failedQueries || failedSummaries ? ` · ${failedQueries + failedSummaries} consulta(s) ESPN falharam` : ''}.`);
     } catch (cause) {
       Alert.alert('Falha na sincronização', cause?.message || 'Não foi possível consultar a ESPN. Tente novamente.');
     } finally { setSyncingRoundKey(null); }
   }
+
+  useEffect(() => {
+    if (syncingRoundKey) return undefined;
+    const timer = setInterval(() => {
+      const activeRound = rounds.find((round) => Number(round.status) === 1);
+      const closedPendingRound = rounds.find((round) => Number(round.status) === 2 && toArray(round.matches).some((match) => match?.apiProvider === 'espn' && match.apiFixtureId && match.needsManualReview !== true && !isCompleteFinalResult(match.finalResult) && !['CANC', 'PST'].includes(match.liveStatus)));
+      const roundToSync = activeRound || closedPendingRound;
+      if (roundToSync && !syncingRoundKey) syncLiveScoresRef.current(roundToSync, { silentIfCurrent: true });
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [rounds, syncingRoundKey]);
 
   const filteredFixtures = useMemo(() => showFilteredOut ? apiResults : apiResults.filter((fixture) => fixture.includedByDefault), [apiResults, showFilteredOut]);
   const editingRound = rounds.find((round) => round.key === editingKey);
@@ -670,6 +717,7 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
             <MaterialDesignIcons name="check-circle" size={18} color="#B9F276" />
             <View style={styles.flex}><Text style={styles.finalizeItemTitle}>Rodada global</Text><Text style={styles.finalizeItemCopy}>Salvar resultados e deixar os palpites como concluídos.</Text></View>
           </View>
+          {finalizePendingMatches > 0 && <FinalizeInfo icon="clock-alert-outline" title={`${finalizePendingMatches} jogo(s) ainda sem resultado`} detail="A rodada será encerrada agora e os palpites ficarão bloqueados, inclusive nos jogos que ainda não começaram. Os placares pendentes serão incorporados quando a ESPN atualizar; jogos manuais precisam de resultado informado pelo administrador." />}
           {form.tournamentConfig.superliga?.enabled && <FinalizeOption
             title="Superliga · consolidar pontuação · obrigatório"
             detail="Calcula palpites, jogo estrela, coringa e artilheiro; grava pontos, posição anterior e auditoria por jogador."
@@ -713,7 +761,7 @@ function RoundCard({ round, onEdit, onDelete, onSync, syncing }) {
   const lastSync = Number(round.lastScoreSyncAt) || 0;
   return <View style={styles.roundCard}>
     <View style={styles.roundCardTop}><View style={styles.numberBadge}><Text style={styles.numberBadgeLabel}>RODADA</Text><Text style={styles.numberBadgeValue}>{round.roundNumber || round.seqNumber || '—'}</Text></View><View style={styles.roundCardInfo}><View style={styles.roundCardMeta}><View style={[styles.statusDot, { backgroundColor: status.id === 1 ? '#B9F276' : status.id === 2 ? '#7DC5FF' : '#9AAFC4' }]} /><Text style={styles.roundStatus}>{status.label}</Text><Text style={styles.dotSep}>·</Text><Text style={styles.matchCount}>{toArray(round.matches).length} jogos</Text></View><Text style={styles.roundDate}>{formatDateTime(round.finishTimestamp || round.startTimestamp)}</Text><Text numberOfLines={2} style={styles.roundMatchNames}>{toArray(round.matches).slice(0, 2).map((match) => `${match.homeTeamName || match.externalHomeName || 'Time a definir'} × ${match.awayTeamName || match.externalAwayName || 'Time a definir'}`).join('  ·  ')}{toArray(round.matches).length > 2 ? `  +${toArray(round.matches).length - 2}` : ''}</Text></View><View style={styles.cardActions}><IconButton label="Editar rodada" icon="pencil-outline" onPress={onEdit} /><IconButton label="Excluir rodada" icon="delete-outline" danger onPress={onDelete} /></View></View>
-    {status.id === 1 && <View style={styles.liveSyncRow}><Text style={styles.liveSyncNote}>{lastSync ? `Última consulta · ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Consulta placares e artilheiros na ESPN'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Processar placares e artilheiros da rodada ativa pela ESPN" disabled={syncing} onPress={onSync} style={[styles.liveSyncButton, syncing && styles.disabled]}>{syncing ? <ActivityIndicator size="small" color="#092447" /> : <MaterialDesignIcons name="sync" size={15} color="#092447" />}<Text style={styles.liveSyncButtonText}>{syncing ? 'Processando…' : 'Processar placares + artilheiros'}</Text></Pressable></View>}
+    {status.id > 0 && <View style={styles.liveSyncRow}><Text style={styles.liveSyncNote}>{status.id === 1 ? `Atualização automática a cada minuto${lastSync ? ` · última ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}` : lastSync ? `Última consulta · ${new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Consulta placares e artilheiros na ESPN'}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Processar placares e artilheiros da rodada ${status.id === 2 ? 'concluída' : 'ativa'} pela ESPN`} disabled={syncing} onPress={onSync} style={[styles.liveSyncButton, syncing && styles.disabled]}>{syncing ? <ActivityIndicator size="small" color="#092447" /> : <MaterialDesignIcons name="sync" size={15} color="#092447" />}<Text style={styles.liveSyncButtonText}>{syncing ? 'Processando…' : status.id === 2 ? 'Reprocessar pontuação' : 'Processar agora'}</Text></Pressable></View>}
     <View style={styles.roundTournamentTags}>{tournaments.map((id) => { const tournament = TOURNAMENTS.find((item) => item.id === id); return <View key={id} style={styles.roundTag}><Text style={styles.roundTagText}>{tournament?.label || id}</Text></View>; })}</View>
   </View>;
 }

@@ -1,0 +1,160 @@
+.football-entry {
+  display: grid;
+  grid-template-columns: minmax(115px, 1fr) minmax(0, 1.65fr) minmax(145px, 1fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 32px);
+  min-height: calc(100dvh - 52px);
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+
+.football-entry h1 {
+  margin: 16px 0 10px;
+  font-size: clamp(27px, 5vw, 60px);
+  line-height: 1;
+  letter-spacing: -.05em;
+}
+
+.football-entry-info .secondary { margin-top: 12px; }
+#footballPlayers { color: #b8c9da; font-size: 12px; }
+.football-entry-avatars { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.football-entry-field {
+  min-height: 172px;
+  height: min(60dvh, 430px);
+  background: #183b38 url('./lobby-stadium.png') center / cover no-repeat;
+  border: 1px solid #668895;
+  border-radius: 16px;
+}
+
+.football-entry-actions { display: grid; gap: 9px; }
+.football-entry-actions button { min-height: 48px; text-align: left; }
+.football-entry-actions button small { display: block; margin-top: 2px; font-weight: 600; }
+.football-entry-actions button:disabled { opacity: .72; cursor: default; }
+#footballQuickStatus { margin: 0; color: #d0deeb; font-size: 12px; }
+#footballQuickStatus:empty { display: none; }
+
+.admball-ranking { max-width: 830px; margin-inline: auto; }
+.admball-ranking header { display: flex; align-items: center; justify-content: start; gap: 16px; }
+.admball-ranking h1 { font-size: clamp(24px, 5vw, 40px); margin: 0; }
+.admball-ranking > p { color: #b8c9da; font-size: 13px; }
+.admball-ranking-tabs, .admball-ranking nav { display: flex; align-items: center; gap: 8px; }
+.admball-ranking [aria-pressed="true"] { background: #b9f276; color: #142840; }
+.admball-ranking table { width: 100%; margin-block: 8px; border-collapse: collapse; background: #102746; }
+.admball-ranking :is(th, td) { padding: 8px 6px; text-align: left; border-bottom: 1px solid #334f70; }
+.admball-ranking th { font-size: 12px; }
+.admball-ranking [data-profile] {
+  display: flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0; border: 0; background: transparent; text-align: left; font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.admball-ranking-profile { max-height: 88dvh; overflow: auto; }
+.admball-ranking-profile h2 { display: flex; align-items: center; gap: 8px; }
+.admball-ranking-profile dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0; }
+.admball-ranking-profile dl > div { display: grid; justify-content: start; gap: 3px; padding: 6px; background: #153757; }
+.admball-ranking-profile dt { font-size: 12px; color: #b8c9da; }
+.admball-ranking-profile dd { margin: 0; font-weight: 800; }
+.admball-ranking-profile h3 { margin: 0; }
+.court-status { width: 100%; margin: 0; color: #c1d6eb; font-size: 12px; overflow-wrap: anywhere; }
+.game #courtQueueToggle {
+  grid-area: 1 / 3;
+  justify-self: end;
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.match-comms-setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  color: #e1edf7;
+  font-size: 11px;
+}
+#reactionMenu .match-comms-setting { grid-column: 1 / -1; }
+#reactionMenu .match-comms-setting input, #matchChat .match-comms-setting input { accent-color: #b9f276; }
+
+.solo-entry { grid-template-columns: minmax(110px, .7fr) minmax(0, 1fr) minmax(235px, 1.4fr); }
+.solo-entry-info p { color: #b8c9da; font-size: 13px; }
+#soloSetup, .solo-settings { display: grid; gap: 10px; min-width: 0; }
+.solo-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.solo-settings label { min-width: 0; font-size: 12px; font-weight: 750; }
+.solo-settings select, .solo-field-dialog select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 4px 7px;
+  border: 1px solid #57758d;
+  border-radius: 8px;
+  background: #152e4d;
+  color: #f3f7fc;
+  font: inherit;
+}
+#soloSetup fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+#soloSetup legend { margin-bottom: 5px; font-size: 12px; font-weight: 750; }
+.solo-balls { display: flex; gap: 6px; overflow-x: auto; padding: 3px 3px 7px; }
+.solo-balls label {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 70px;
+  padding: 6px;
+  border: 1px solid #46617a;
+  border-radius: 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.solo-balls label:has(input:checked) { border-color: #b9f276; background: #263f45; }
+.solo-balls label:has(input:focus-visible) { outline: 2px solid #b9f276; }
+.solo-balls input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.solo-balls .ball-preview { width: 26px; height: 26px; }
+.solo-field-dialog {
+  width: min(420px, 90vw);
+  padding: 18px;
+  border: 1px solid #57758d;
+  border-radius: 14px;
+  background: #102746;
+  color: #f3f7fc;
+}
+.solo-field-dialog::backdrop { background: #041126bf; }
+.social-list { display: grid; gap: 8px; max-height: 45dvh; overflow: auto; }
+.social-list article { display: flex; align-items: center; gap: 8px; }
+.social-list article > span:not(.player-identity) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.social-list article button { flex-shrink: 0; }
+.solo-field-dialog h2 { margin: 0; }
+.solo-field-dialog form { display: grid; gap: 8px; }
+.solo-field-dialog p { margin: 0; }
+.solo-field-dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
+.football-room-dialog { width: min(530px, 92vw); max-height: 88dvh; overflow: auto; }
+.football-room-dialog form > .solo-settings { display: grid; justify-content: stretch; }
+.football-room-dialog [role="status"]:empty { display: none; }
+.solo-field-dialog input:not([type]) {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid #57758d;
+  border-radius: 8px;
+  background: #152e4d;
+  color: #f3f7fc;
+}
+.local-solo :is(#matchChat, .reaction-controls, #matchPing) { display: none; }
+.game[data-ball-model="classic"] #ball-panel stop { stop-color: #111821; }
+.game[data-ball-model="classic"] #ball-face stop:first-child { stop-color: #fff; }
+.game[data-ball-model="classic"] #matchBall path:first-of-type { stroke: #26323a; stroke-width: .75; }
+.ball-preview[data-ball-model="classic"] {
+  background: radial-gradient(circle at 48% 46%, #151e26 0 23%, transparent 25%),
+    radial-gradient(circle at 7% 18%, #151e26 0 16%, transparent 18%),
+    radial-gradient(circle at 95% 78%, #151e26 0 17%, transparent 19%), #eef2ee;
+}
+.ball-preview[data-ball-model="aurora"] { background: radial-gradient(circle at 30% 22%, #e9fffb, #35c5ae 34%, #7639bf 77%); }
+.ball-preview[data-ball-model="velocity"] { background: radial-gradient(circle at 30% 22%, #fff, #65c9ff 34%, #134873 77%); }
+
+@media (max-width: 540px) and (orientation: portrait) {
+  .football-entry { grid-template-columns: 1fr; align-content: center; min-height: 0; }
+  .football-entry-field { height: min(29dvh, 220px); min-height: 115px; }
+}
+
+@media (max-width: 720px) and (orientation: landscape) {
+  .solo-entry { grid-template-columns: minmax(104px, .55fr) minmax(95px, 1fr) minmax(220px, 1.4fr); gap: 10px; }
+}
