@@ -94,7 +94,7 @@ a { color: inherit; }
 .legal-article h3 { margin: 21px 0 6px; font-size: 15px; }
 .legal-article p, .legal-article li { color: #465c4e; font-size: 14px; line-height: 1.8; }
 .legal-article p { margin: 8px 0 13px; }
-.legal-article ul { padding-left: 22px; }
+.legal-article ul, .legal-article ol { padding-left: 22px; }
 .legal-article a { color: #17613c; font-weight: 800; text-underline-offset: 3px; }
 .legal-note { padding: 16px 18px; border-left: 3px solid var(--legal-gold); background: #f7f5e8; }
 .support-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(260px, .85fr); gap: 16px; align-items: stretch; }

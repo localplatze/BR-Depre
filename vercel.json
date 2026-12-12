@@ -19,6 +19,10 @@
     {
       "source": "/termos-de-uso",
       "destination": "/termos-de-uso.html"
+    },
+    {
+      "source": "/exclusao-de-conta",
+      "destination": "/exclusao-de-conta.html"
     }
   ]
 }
