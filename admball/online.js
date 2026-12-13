@@ -278,12 +278,27 @@ let roomHistory = false;
 let footballEntry = 'home';
 
 function renderFootballEntryLoading() {
+  if (root.querySelector('.entry-bootstrap-loading')) return;
   root.innerHTML = `<section class="entry-bootstrap-loading" role="status" aria-live="polite">
     <div class="entry-wordmark">ADM<span>Ball</span></div>
     <span class="bridge-spinner" aria-hidden="true"></span>
     <strong>Preparando o ADMBall</strong>
     <small>Carregando jogadores e partidas…</small>
   </section>`;
+  const loading = root.querySelector('.entry-bootstrap-loading');
+  setTimeout(() => {
+    if (!loading.isConnected || connectionState !== 'connecting') return;
+    authDiagnostic('entry_loading_timeout', { authenticated: auth.currentUser?.uid === me?.uid });
+    loading.querySelector('.bridge-spinner').remove();
+    loading.querySelector('strong').textContent = 'A conexão está demorando';
+    loading.querySelector('small').textContent = 'Tente carregar o ADMBall novamente.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    retry.textContent = 'Tentar novamente';
+    retry.onclick = () => location.reload();
+    loading.append(retry);
+  }, 12000);
 }
 
 function openFootballEntry(view, focusSelector) {
