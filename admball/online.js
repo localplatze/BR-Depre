@@ -438,6 +438,8 @@ function openSocialDialog(send = false) {
             if (!response.ok) throw new Error('Falha no envio');
             if (result.reason === 'no_device') status.textContent = 'Convite no jogo enviado. A pessoa ainda não tem um celular registrado para avisos.';
             else if (result.reason === 'provider_rejected') status.textContent = 'Convite no jogo enviado. O serviço de notificações recusou o aviso no celular.';
+            else if (result.sent > 0) status.textContent = 'Convite no jogo enviado. O aviso foi encaminhado ao serviço de notificações.';
+            else status.textContent = 'Convite no jogo enviado. O aviso no celular não foi encaminhado.';
           }).catch(() => {
             status.textContent = 'Convite no jogo enviado. Não foi possível enviar o aviso no celular.';
           });

@@ -8,14 +8,22 @@ const validUid = value => typeof value === 'string' && value.length > 0 && value
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
+  const { action, token, to } = req.body || {};
+  const sendingInvite = action === 'send-invite';
+  const skipped = reason => {
+    console.info('ADMBall Push: envio ignorado', { reason });
+    return res.status(200).json({ sent: 0, reason });
+  };
+  let stage = 'auth';
   let uid;
   try {
     uid = (await admin.auth().verifyIdToken(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))).uid;
-  } catch {
+  } catch (error) {
+    if (sendingInvite) console.warn('ADMBall Push: falha', { stage, code: error?.code });
     return res.status(401).json({ error: 'Entre na sua conta.' });
   }
-  const { action, token, to } = req.body || {};
   try {
+    stage = 'device_registration';
     if (action === 'register' || action === 'unregister') {
       if (typeof token !== 'string' || !/^(Expo|Exponent)PushToken\[[\w-]{1,160}\]$/.test(token)) {
         return res.status(400).json({ error: 'Token inválido.' });
@@ -36,25 +44,31 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     if (action !== 'send-invite' || !validUid(to) || to === uid) return res.status(400).json({ error: 'Pedido inválido.' });
+    stage = 'invite_lookup';
     const inviteRef = db.ref(`admball/invites/${to}/${uid}`);
     const [inviteSnap, availabilitySnap] = await Promise.all([
       inviteRef.once('value'), db.ref(`admball/inviteAvailability/${to}`).once('value'),
     ]);
     const invite = inviteSnap.val();
-    if (!invite || invite.expiresAt <= Date.now() || availabilitySnap.val() === false) return res.status(200).json({ sent: 0 });
+    if (!invite || invite.expiresAt <= Date.now()) return skipped('invite_unavailable');
+    if (availabilitySnap.val() === false) return skipped('recipient_unavailable');
+    stage = 'room_lookup';
     const folder = invite.roomId.startsWith('p_') ? 'privateRooms' : 'rooms';
     const room = (await db.ref(`admball/${folder}/${invite.roomId}`).once('value')).val();
-    if (room?.hostUid !== uid || room.status !== 'waiting') return res.status(200).json({ sent: 0 });
+    if (room?.hostUid !== uid || room.status !== 'waiting') return skipped('room_unavailable');
 
+    stage = 'device_lookup';
     const devices = (await tokens.orderByChild('uid').equalTo(to).limitToFirst(20).once('value')).val();
-    if (!devices) return res.status(200).json({ sent: 0, reason: 'no_device' });
+    if (!devices) return skipped('no_device');
+    stage = 'invite_claim';
     const claimed = await inviteRef.transaction(current => {
       if (!current || current.expiresAt !== invite.expiresAt || current.expiresAt <= Date.now() || current.pushClaimed) return;
       return { ...current, pushClaimed: true };
     });
-    if (!claimed.committed) return res.status(200).json({ sent: 0 });
+    if (!claimed.committed) return skipped('invite_changed_or_claimed');
 
     const entries = Object.entries(devices);
+    stage = 'expo_send';
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: {
@@ -89,7 +103,8 @@ export default async function handler(req, res) {
       sent: accepted.length,
       ...(!accepted.length ? { reason: 'provider_rejected' } : {}),
     });
-  } catch {
+  } catch (error) {
+    console.warn('ADMBall Push: falha', { stage, code: error?.code || error?.cause?.code || error?.name });
     return res.status(503).json({ error: 'Serviço de notificações indisponível.' });
   }
 }
