@@ -51,11 +51,17 @@ export default async function handler(req, res) {
       }
       const device = tokens.child(deviceKey(token));
       if (action === 'register') {
-        const [previous, name] = await Promise.all([
-          device.once('value'), db.ref(`users/${uid}/name`).once('value'),
+        const [previous, name, team] = await Promise.all([
+          device.once('value'),
+          db.ref(`users/${uid}/name`).once('value'),
+          db.ref(`users/${uid}/customTeamName`).once('value'),
         ]);
         await device.set({ uid, token });
-        await directory.child(uid).set({ name: String(name.val() || 'Jogador').slice(0, 80) });
+        const label = [name.val(), team.val()]
+          .filter(value => typeof value === 'string')
+          .map(value => value.trim())
+          .find(value => value && !/^jogador$/i.test(value));
+        await directory.child(uid).set({ name: (label || '').slice(0, 80) });
         const previousUid = previous.val()?.uid;
         if (previousUid && previousUid !== uid) await cleanDirectory(previousUid);
       } else {

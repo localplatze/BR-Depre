@@ -1,4 +1,9 @@
-import { ref, set, remove, onValue, onDisconnect, push, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
+import { get, ref, set, remove, onValue, onDisconnect, push, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
+
+function playerName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return /^jogador$/i.test(name) ? '' : name;
+}
 
 export function startSocial(db, player, onChange) {
   const uid = player.uid;
@@ -10,6 +15,7 @@ export function startSocial(db, player, onChange) {
   let invites = {};
   let preferences = {};
   let pushDirectory = {};
+  const resolvedNames = new Map();
   let available = true;
   let offset = 0;
   let registration = 0;
@@ -35,6 +41,17 @@ export function startSocial(db, player, onChange) {
     }, () => {}),
     onValue(ref(db, 'admball/pushDirectory'), snap => {
       pushDirectory = snap.val() || {};
+      for (const [id, profile] of Object.entries(pushDirectory)) {
+        if (id === uid || playerName(profile?.name) || resolvedNames.has(id)) continue;
+        resolvedNames.set(id, '');
+        void Promise.all(['name', 'customTeamName'].map(field =>
+          get(ref(db, `users/${id}/${field}`)).then(value => playerName(value.val())).catch(() => ''),
+        )).then(([name, team]) => {
+          if (!active) return;
+          resolvedNames.set(id, name || team);
+          onChange();
+        });
+      }
       onChange();
     }, () => {}),
     onValue(ref(db, '.info/connected'), async snap => {
@@ -72,10 +89,17 @@ export function startSocial(db, player, onChange) {
 
   function inviteTargets() {
     const online = onlinePlayers();
-    const active = new Set(online.map(player => player.uid));
-    const offline = Object.entries(pushDirectory).flatMap(([id, profile]) =>
-      !active.has(id) && preferences[id] !== false ? [{ uid: id, name: profile.name, online: false }] : []);
-    return [...online.filter(player => player.acceptsInvites).map(player => ({ ...player, online: true })), ...offline];
+    const onlineIds = new Set(online.map(player => player.uid));
+    const directoryName = id => playerName(pushDirectory[id]?.name) || resolvedNames.get(id);
+    const offline = Object.keys(pushDirectory).flatMap(id => {
+      const name = directoryName(id);
+      return name && !onlineIds.has(id) && preferences[id] !== false ? [{ uid: id, name, online: false }] : [];
+    });
+    const availableOnline = online.flatMap(player => {
+      const name = playerName(player.name) || directoryName(player.uid);
+      return name && player.acceptsInvites ? [{ ...player, name, online: true }] : [];
+    });
+    return [...availableOnline, ...offline];
   }
   const timer = setInterval(onChange, 15000);
 
