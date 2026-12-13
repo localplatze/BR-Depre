@@ -4,7 +4,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 import { database, get, onValue, ref, update } from '../../services/firebaseDatabase';
 
 const SEASON = '2027';
-const CATEGORIES = [['deadline', 'Prazos'], ['result', 'Resultados'], ['competition', 'Torneios'], ['resenha', 'Resenhas'], ['general', 'Geral']];
+const CATEGORIES = [['deadline', 'Prazos'], ['result', 'Resultados'], ['competition', 'Torneios'], ['birthday', 'Aniversários'], ['resenha', 'Resenhas'], ['general', 'Geral']];
 const blankPost = { title: '', body: '', roundId: '' };
 const blankNotification = { title: '', body: '', category: 'general' };
 

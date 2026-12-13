@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { useRootNavigationState, useRouter } from 'expo-router';
+import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
 import { loadNotifications, registerAdmballPush } from '../services/admballPush';
 
 export default function AdmballPushBridge() {
   const router = useRouter();
+  const pathname = usePathname();
   const ready = Boolean(useRootNavigationState()?.key);
 
   useEffect(() => {
@@ -41,7 +42,8 @@ export default function AdmballPushBridge() {
       });
       const stopAuth = onAuthStateChanged(auth, user => {
         if (!user) return;
-        void registerAdmballPush(user, 'initial').catch(() => {});
+        const askOnHome = pathname === '/home';
+        void registerAdmballPush(user, askOnHome ? 'initial' : false).catch(() => {});
         openInvite(Notifications.getLastNotificationResponse());
       });
       cleanup = () => {
@@ -53,7 +55,7 @@ export default function AdmballPushBridge() {
       };
     }).catch(() => {});
     return () => { active = false; cleanup?.(); };
-  }, [ready, router]);
+  }, [pathname, ready, router]);
 
   return null;
 }

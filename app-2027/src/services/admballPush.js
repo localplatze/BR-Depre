@@ -44,7 +44,7 @@ export function registerAdmballPush(user, askPermission = false, force = false) 
     if (!projectId) return 'unsupported';
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('admball-invites', {
-        name: 'Convites do ADMBall', importance: Notifications.AndroidImportance.HIGH,
+        name: 'Notificações do Brasileirão da Depressão', importance: Notifications.AndroidImportance.HIGH,
       });
     }
     let permission = await Notifications.getPermissionsAsync();

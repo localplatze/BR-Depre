@@ -1,5 +1,6 @@
-import { sendEmail, calculateMatchPoints, getManausTimestamp } from './_shared.js';
+import { db, sendEmail, calculateMatchPoints, getManausTimestamp } from './_shared.js';
 import { syncActive2027Scores } from './_sync-live-scores-2027.js';
+import { acknowledgeMatchNotifications, sendBirthdayNotifications, sendMatchNotifications } from './_push-notifications.js';
 
 export const config = {
   maxDuration: 30
@@ -339,8 +340,15 @@ export default async function handler(req, res) {
 
   const dryRun = req.query.dryRun === '1';
   let liveScoreSync = null;
+  let birthdayPush = null;
   try {
     liveScoreSync = await syncActive2027Scores({ dryRun });
+    if (!dryRun && liveScoreSync?.notificationEvents?.length) {
+      const allRounds = await firebaseRestGet('seasons/2027/rounds', '', 'consulta de partidas para notificações');
+      await sendMatchNotifications(liveScoreSync.notificationEvents, allRounds || {});
+      await acknowledgeMatchNotifications(liveScoreSync.notificationEvents);
+    }
+    if (!dryRun && isManausTenAm()) birthdayPush = await runBirthdayPushOnce();
   } catch (error) {
     console.error('[cron-check-round] Falha ao sincronizar placares 2027:', error?.message || error);
     liveScoreSync = { error: 'A sincronização dos placares 2027 falhou nesta execução.' };
@@ -357,7 +365,7 @@ export default async function handler(req, res) {
       'consulta de rodadas ativas'
     );
     if (!rounds || !Object.keys(rounds).length) {
-      return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, message: 'Nenhuma rodada ativa encontrada.' });
+      return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, birthdayPush, message: 'Nenhuma rodada ativa encontrada.' });
     }
 
     diagnostics.push(`Rodadas ativas encontradas: ${Object.keys(rounds).length}`);
@@ -767,9 +775,32 @@ export default async function handler(req, res) {
       }
     }
 
-    return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, processed: log });
+    return res.status(200).json({ success: true, dryRun, diagnostics, liveScoreSync, birthdayPush, processed: log });
   } catch (error) {
     console.error('Erro no cron-check-round:', error);
     return res.status(500).json({ error: 'Erro interno na checagem da rodada.', details: error.message });
+  }
+}
+
+function isManausTenAm() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Manaus', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return parts.hour === '10';
+}
+
+async function runBirthdayPushOnce() {
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Manaus', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  const dateKey = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+  const job = db.ref(`pushNotificationJobs/birthdays/${dateKey}`);
+  const now = Date.now();
+  const claim = await job.transaction((current) => current?.status === 'sent' || (current?.status === 'sending' && now - current.claimedAt < 15 * 60 * 1000)
+    ? undefined : { status: 'sending', claimedAt: now }, undefined, false);
+  if (!claim.committed) return { skipped: 'already-claimed' };
+  try {
+    const result = await sendBirthdayNotifications(dateKey);
+    await job.set({ status: 'sent', completedAt: Date.now(), ...result });
+    return result;
+  } catch (error) {
+    await job.set({ status: 'failed', failedAt: Date.now(), message: String(error?.message || error).slice(0, 240) });
+    throw error;
   }
 }

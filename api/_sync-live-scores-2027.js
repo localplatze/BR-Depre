@@ -13,7 +13,7 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
     .map(([key, data]) => ({ key, data }));
 
   if (!activeRounds.length) {
-    return { rounds: 0, checked: 0, updated: 0, finalized: 0, review: 0, message: 'Nenhuma rodada ativa de 2027 encontrada.' };
+    return { rounds: 0, checked: 0, updated: 0, finalized: 0, review: 0, notificationEvents: dryRun ? [] : await readPendingNotificationEvents(), message: 'Nenhuma rodada ativa de 2027 encontrada.' };
   }
 
   const now = Date.now();
@@ -39,7 +39,7 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
     });
   });
 
-  if (!targets.length) return { ...result, message: 'Não há partidas ESPN pendentes para sincronizar.' };
+  if (!targets.length) return { ...result, notificationEvents: dryRun ? [] : await readPendingNotificationEvents(), message: 'Não há partidas ESPN pendentes para sincronizar.' };
 
   const groups = new Map();
   targets.forEach((entry) => {
@@ -59,7 +59,9 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
   });
 
   const updates = {};
+  const observedEvents = [];
   const summaryTargets = [];
+  const changedRounds = new Set();
   const statusByRound = new Map(activeRounds.map(({ key, data }) => [key, Object.fromEntries(asEntries(data.matches).map(([matchKey, match]) => [matchKey, match?.liveStatus || 'NS']))]));
   const syncedByRound = new Map(activeRounds.map(({ key, data }) => [key, Object.fromEntries(asEntries(data.matches).map(([matchKey, match]) => [matchKey, match?.playerGoalSynced === true]))]));
   const scoreDataByRound = new Map(activeRounds.map(({ key, data }) => [key, { previous: data.playerGoals || {}, previousByMatch: data.playerGoalsByMatch || {}, nextByMatch: { ...(data.playerGoalsByMatch || {}) } }]));
@@ -77,6 +79,7 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
       const liveStatus = getStatus(event.status?.type);
       const homeScore = parseScore(home.score);
       const awayScore = parseScore(away.score);
+      observedEvents.push({ roundKey: activeKey, matchKey, liveStatus, score: { home: homeScore, away: awayScore } });
       const matchPath = `${ROUND_PATH}/${activeKey}/matches/${matchKey}`;
       let changed = false;
       statusByRound.get(activeKey)[matchKey] = liveStatus;
@@ -89,7 +92,6 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
         updates[`${matchPath}/liveScore`] = { home: homeScore, away: awayScore };
         changed = true;
       }
-      updates[`${matchPath}/lastScoreSyncAt`] = now;
       if (['LIVE', 'HT', 'FT'].includes(liveStatus) && (!match.playerGoalSynced || ['LIVE', 'HT'].includes(liveStatus))) {
         summaryTargets.push({ roundKey: activeKey, matchKey, match, league: group.league, eventId: String(event.id), liveStatus });
       }
@@ -112,7 +114,11 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
           result.finalized++;
         }
       }
-      if (changed) changedMatches.add(`${activeKey}/${matchKey}`);
+      if (changed) {
+        updates[`${matchPath}/lastScoreSyncAt`] = now;
+        changedMatches.add(`${activeKey}/${matchKey}`);
+        changedRounds.add(activeKey);
+      }
     });
   });
 
@@ -133,41 +139,84 @@ export async function syncActive2027Scores({ roundKey, dryRun = false } = {}) {
     const matchPath = `${roundPath}/matches/${matchKey}`;
     const roundStats = scoreDataByRound.get(activeKey);
     roundStats.nextByMatch[matchKey] = stats;
-    const serialized = Object.keys(stats).length ? stats : null;
-    updates[`${roundPath}/playerGoalsByMatch/${matchKey}`] = serialized;
-    updates[`${matchPath}/playerGoalSyncAt`] = now;
-    if (liveStatus === 'FT') {
+    const statsChanged = !samePlayerStats(roundStats.previousByMatch[matchKey], stats);
+    if (statsChanged) {
+      updates[`${roundPath}/playerGoalsByMatch/${matchKey}`] = Object.keys(stats).length ? stats : null;
+      updates[`${matchPath}/playerGoalSyncAt`] = now;
+      updates[`${matchPath}/lastScoreSyncAt`] = now;
+      changedRounds.add(activeKey);
+      result.playerStatsUpdated++;
+    }
+    if (liveStatus === 'FT' && !syncedByRound.get(activeKey)[matchKey]) {
       updates[`${matchPath}/playerGoalSynced`] = true;
       syncedByRound.get(activeKey)[matchKey] = true;
+      updates[`${matchPath}/lastScoreSyncAt`] = now;
+      changedRounds.add(activeKey);
     }
-    result.playerStatsUpdated++;
   });
+
+  const notificationEvents = [];
+  if (!dryRun) await Promise.all(observedEvents.map(async (current) => {
+    const stateRef = db.ref(`notificationEventState/2027/${current.roundKey}/${current.matchKey}`);
+    const transaction = await stateRef.transaction((previous) => {
+      if (!previous) return { status: current.liveStatus, score: current.score, initializedAt: now };
+      const next = { status: current.liveStatus, score: current.score, updatedAt: now };
+      let type = null;
+      if (current.liveStatus === 'LIVE' && !['LIVE', 'HT', 'FT'].includes(previous.status)) type = 'matchStart';
+      if (current.score.home !== null && current.score.away !== null && previous.score
+          && (previous.score.home !== current.score.home || previous.score.away !== current.score.away)) type = 'goal';
+      if (current.liveStatus === 'FT' && previous.status !== 'FT') type = 'matchEnd';
+      if (previous.pendingEvent) next.pendingEvent = previous.pendingEvent;
+      else if (type) next.pendingEvent = { type, score: current.score, createdAt: now };
+      return next;
+    }, undefined, false);
+    const value = transaction.snapshot.val();
+    if (transaction.committed && value?.pendingEvent) notificationEvents.push({ ...value.pendingEvent, roundKey: current.roundKey, matchKey: current.matchKey });
+  }));
+  const pendingEvents = await readPendingNotificationEvents();
+  const knownEvents = new Set(notificationEvents.map(({ roundKey, matchKey }) => `${roundKey}/${matchKey}`));
+  pendingEvents.forEach((event) => { if (!knownEvents.has(`${event.roundKey}/${event.matchKey}`)) notificationEvents.push(event); });
 
   for (const { key, data } of activeRounds) {
     const roundPath = `${ROUND_PATH}/${key}`;
     const roundStats = scoreDataByRound.get(key);
     if (summaries.some(({ target, error }) => target.roundKey === key && !error)) {
       const aggregate = aggregatePlayerGoals(roundStats.previous, roundStats.nextByMatch, now);
-      updates[`${roundPath}/playerGoals`] = Object.keys(aggregate).length ? aggregate : null;
+      if (!samePlayerStats(roundStats.previous, aggregate)) {
+        updates[`${roundPath}/playerGoals`] = Object.keys(aggregate).length ? aggregate : null;
+        changedRounds.add(key);
+      }
     }
     const espnMatches = asEntries(data.matches).filter(([, match]) => match?.apiProvider === 'espn' && match.apiFixtureId);
     const complete = espnMatches.length > 0 && espnMatches.every(([matchKey]) => {
       const status = statusByRound.get(key)[matchKey];
       return status === 'CANC' || status === 'PST' || (status === 'FT' && syncedByRound.get(key)[matchKey] === true);
     });
-    if (data.playerGoalSyncComplete !== complete) updates[`${roundPath}/playerGoalSyncComplete`] = complete;
+    if (data.playerGoalSyncComplete !== complete) {
+      updates[`${roundPath}/playerGoalSyncComplete`] = complete;
+      changedRounds.add(key);
+    }
   }
 
   result.updated = changedMatches.size;
 
   if (!dryRun && Object.keys(updates).length) {
-    activeRounds.forEach(({ key }) => {
-      if (targets.some((target) => target.roundKey === key) || summaries.some(({ target }) => target.roundKey === key)) updates[`${ROUND_PATH}/${key}/lastScoreSyncAt`] = now;
-    });
+    changedRounds.forEach((key) => { updates[`${ROUND_PATH}/${key}/lastScoreSyncAt`] = now; });
     await db.ref().update(updates);
   }
 
-  return { ...result, dryRun, message: dryRun ? 'Prévia da sincronização concluída.' : 'Sincronização da rodada ativa concluída.' };
+  return { ...result, notificationEvents, dryRun, message: dryRun ? 'Prévia da sincronização concluída.' : 'Sincronização da rodada ativa concluída.' };
+}
+
+async function readPendingNotificationEvents() {
+  const output = [];
+  const snapshot = await db.ref('notificationEventState/2027').once('value');
+  Object.entries(snapshot.val() || {}).forEach(([roundKey, matches]) => {
+    Object.entries(matches || {}).forEach(([matchKey, state]) => {
+      if (state?.pendingEvent?.type) output.push({ ...state.pendingEvent, roundKey, matchKey });
+    });
+  });
+  return output;
 }
 
 function asEntries(value) {
@@ -279,6 +328,19 @@ function aggregatePlayerGoals(previous, nextByMatch, updatedAt) {
   Object.entries(previous || {}).forEach(([id, metric]) => { if (!managedIds.has(id)) totals[id] = { ...metric }; });
   Object.values(totals).forEach((metric) => { metric.updatedAt = updatedAt; });
   return totals;
+}
+
+function samePlayerStats(left = {}, right = {}) {
+  const leftEntries = Object.entries(left || {});
+  const rightEntries = Object.entries(right || {});
+  if (leftEntries.length !== rightEntries.length) return false;
+  return leftEntries.every(([id, metric]) => {
+    const next = right?.[id];
+    return Boolean(next)
+      && Number(metric?.count || 0) === Number(next.count || 0)
+      && Number(metric?.assists || 0) === Number(next.assists || 0)
+      && String(metric?.athleteName || '') === String(next.athleteName || '');
+  });
 }
 
 async function mapConcurrent(values, limit, mapper) {

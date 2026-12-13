@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { admin, db } from './_shared.js';
+import { sendUserNotifications } from './_push-notifications.js';
 
 const tokens = db.ref('admball/pushDevices');
 const directory = db.ref('admball/pushDirectory');
@@ -23,6 +24,26 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Entre na sua conta.' });
   }
   try {
+    if (action === 'round-closed') {
+      stage = 'round_close_auth';
+      if ((await db.ref(`users/${uid}/isAdmin`).once('value')).val() !== true) return res.status(403).json({ error: 'Apenas administradores podem concluir rodadas.' });
+      const { roundKey, roundNumber } = req.body || {};
+      if (typeof roundKey !== 'string' || !/^[\w-]{1,128}$/.test(roundKey)) return res.status(400).json({ error: 'Rodada inválida.' });
+      const marker = db.ref(`pushNotificationJobs/rounds/2027/${roundKey}`);
+      const claim = await marker.transaction((current) => current?.status === 'sent' || (current?.status === 'sending' && Date.now() - current.claimedAt < 10 * 60 * 1000)
+        ? undefined : { status: 'sending', claimedAt: Date.now() }, undefined, false);
+      if (!claim.committed) return res.status(200).json({ ok: true, skipped: 'already-sent' });
+      try {
+        const users = (await db.ref('users').once('value')).val() || {};
+        const recipients = Object.keys(users).map((recipientUid) => ({ uid: recipientUid, body: `A rodada ${roundNumber || ''} foi encerrada pelo administrador. Confira a pontuação e a classificação no app.` }));
+        const result = await sendUserNotifications({ recipients, title: 'Rodada encerrada', category: 'competition', data: { event: 'round_closed', roundKey } });
+        await marker.set({ status: 'sent', completedAt: Date.now(), ...result });
+        return res.status(200).json({ ok: true, ...result });
+      } catch (error) {
+        await marker.set({ status: 'failed', failedAt: Date.now() });
+        throw error;
+      }
+    }
     stage = 'device_registration';
     if (action === 'register' || action === 'unregister') {
       if (typeof token !== 'string' || !/^(Expo|Exponent)PushToken\[[\w-]{1,160}\]$/.test(token)) {

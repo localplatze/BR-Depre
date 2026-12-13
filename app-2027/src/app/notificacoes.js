@@ -6,7 +6,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 import { auth, onAuthStateChanged } from '../services/firebaseAuth';
 import { database, onValue, ref, update } from '../services/firebaseDatabase';
 
-const CATEGORIES=[['deadline','Prazos'],['result','Resultados'],['competition','Torneios'],['resenha','Resenhas'],['general','Geral']];
+const CATEGORIES=[['deadline','Prazos'],['result','Resultados e partidas'],['competition','Torneios'],['birthday','Aniversários'],['resenha','Resenhas'],['general','Geral']];
 export default function NotificationsScreen(){
  const router=useRouter();const [uid,setUid]=useState(null);const [items,setItems]=useState({});const [prefs,setPrefs]=useState({});const [loading,setLoading]=useState(true);
  useEffect(()=>onAuthStateChanged(auth,user=>{if(!user){router.replace('/entrar');return;}setUid(user.uid);}),[router]);

@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { get, onValue, push, ref, remove, set, update } from 'firebase/database';
 import { database } from '../../services/firebaseDatabase';
+import { auth } from '../../services/firebaseAuth';
 import { calculateUserRoundScore } from '../../utils/restaUm';
 import { calculateFormulaSeason, FORMULA_DEPRE_POINTS } from '../../utils/formulaDepre';
 
@@ -309,6 +310,15 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
         let finalizationUpdates = {};
         if (isFinalizing) finalizationUpdates = await prepareFinalizationUpdates(editingKey, roundData, finalizeOptions);
         await update(ref(database), { [`${ROUND_PATH}/${editingKey}`]: roundData, ...finalizationUpdates });
+        if (Number(oldRound?.status) !== 2 && Number(roundData.status) === 2) {
+          try {
+            const idToken = await auth.currentUser?.getIdToken();
+            if (idToken) await fetch('https://brdadepre.vercel.app/api/admball-push', {
+              method: 'POST', headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'round-closed', roundKey: editingKey, roundNumber: roundData.roundNumber }),
+            });
+          } catch (notificationError) { console.warn('Não foi possível enviar o aviso de encerramento da rodada.', notificationError?.message || notificationError); }
+        }
       } else {
         const newRef = push(ref(database, ROUND_PATH));
         await set(newRef, roundData);
@@ -545,8 +555,6 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
           updates[`${path}/liveScore`] = { home: homeScore, away: awayScore };
           changed = true;
         }
-        updates[`${path}/lastScoreSyncAt`] = now;
-
         if (liveStatus === 'FT') {
           if (hasExtraTimeOrPenalties(event)) {
             if (match.needsManualReview !== true) {
@@ -555,7 +563,7 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
               changed = true;
             }
             review++;
-          } else if (homeScore !== null && awayScore !== null) {
+          } else if (homeScore !== null && awayScore !== null && !isCompleteFinalResult(match.finalResult)) {
             updates[`${path}/finalResult`] = { homeScore, awayScore };
             updates[`${path}/finalResultSource`] = 'espn';
             updates[`${path}/finalResultConfirmedAt`] = now;
@@ -565,7 +573,10 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
             finalized++;
           }
         }
-        if (changed) updated++;
+        if (changed) {
+          updates[`${path}/lastScoreSyncAt`] = now;
+          updated++;
+        }
       });
 
       const summaryTargets = [...eventMap.entries()]
@@ -582,14 +593,22 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
         if (!stats) return;
         const matchKey = String(target.index);
         nextByMatch[matchKey] = stats;
-        updates[`${ROUND_PATH}/${round.key}/playerGoalsByMatch/${matchKey}`] = Object.keys(stats).length ? stats : null;
-        updates[`${ROUND_PATH}/${round.key}/matches/${matchKey}/playerGoalSyncAt`] = now;
-        if (target.liveStatus === 'FT') updates[`${ROUND_PATH}/${round.key}/matches/${matchKey}/playerGoalSynced`] = true;
+        const path = `${ROUND_PATH}/${round.key}/matches/${matchKey}`;
+        const statsChanged = !samePlayerStats(previousByMatch[matchKey], stats);
+        if (statsChanged) {
+          updates[`${ROUND_PATH}/${round.key}/playerGoalsByMatch/${matchKey}`] = Object.keys(stats).length ? stats : null;
+          updates[`${path}/playerGoalSyncAt`] = now;
+          updates[`${path}/lastScoreSyncAt`] = now;
+        }
+        if (target.liveStatus === 'FT' && target.match.playerGoalSynced !== true) {
+          updates[`${path}/playerGoalSynced`] = true;
+          updates[`${path}/lastScoreSyncAt`] = now;
+        }
       });
       const successfulSummaries = summaries.filter(({ stats }) => stats !== null);
       if (successfulSummaries.length) {
         const goals = aggregatePlayerGoals(round.playerGoals || {}, nextByMatch, now);
-        updates[`${ROUND_PATH}/${round.key}/playerGoals`] = Object.keys(goals).length ? goals : null;
+        if (!samePlayerStats(round.playerGoals, goals)) updates[`${ROUND_PATH}/${round.key}/playerGoals`] = Object.keys(goals).length ? goals : null;
       }
       const statusByMatch = new Map(toArray(round.matches).map((match, index) => [String(index), match?.liveStatus || 'NS']));
       const syncedByMatch = new Map(toArray(round.matches).map((match, index) => [String(index), match?.playerGoalSynced === true]));
@@ -600,7 +619,7 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
         const status = statusByMatch.get(String(index));
         return status === 'CANC' || status === 'PST' || (status === 'FT' && syncedByMatch.get(String(index)) === true);
       });
-      updates[`${ROUND_PATH}/${round.key}/playerGoalSyncComplete`] = statsComplete;
+      if (round.playerGoalSyncComplete !== statsComplete) updates[`${ROUND_PATH}/${round.key}/playerGoalSyncComplete`] = statsComplete;
 
       if (Object.keys(updates).length) {
         if (finalized > 0) await createRoundBackup(round.key, round, 'sync-espn-final-results');
@@ -616,10 +635,11 @@ export default function RoundsManager({ adminUid, seasonStatus, memberships = {}
         const awayScore = parseScore(away.score);
         return homeScore === null || awayScore === null ? match : { ...match, finalResult: { homeScore, awayScore } };
       });
+      const aggregatedPlayerGoals = successfulSummaries.length ? aggregatePlayerGoals(round.playerGoals || {}, nextByMatch, now) : round.playerGoals;
       const processedRound = {
         ...round,
         matches: processedMatches,
-        playerGoals: successfulSummaries.length ? aggregatePlayerGoals(round.playerGoals || {}, nextByMatch, now) : round.playerGoals,
+        playerGoals: samePlayerStats(round.playerGoals, aggregatedPlayerGoals) ? round.playerGoals : aggregatedPlayerGoals,
       };
       if (isCompletedRound) {
         const copaSnapshot = await get(ref(database, `tournaments/supercopa/${SEASON}/groupRounds`));
@@ -892,6 +912,19 @@ function aggregatePlayerGoals(previous, nextByMatch, updatedAt) {
   Object.entries(previous || {}).forEach(([id, metric]) => { if (!managedIds.has(id)) totals[id] = { ...metric }; });
   Object.values(totals).forEach((metric) => { metric.updatedAt = updatedAt; });
   return totals;
+}
+
+function samePlayerStats(left = {}, right = {}) {
+  const leftEntries = Object.entries(left || {});
+  const rightEntries = Object.entries(right || {});
+  if (leftEntries.length !== rightEntries.length) return false;
+  return leftEntries.every(([id, metric]) => {
+    const next = right?.[id];
+    return Boolean(next)
+      && Number(metric?.count || 0) === Number(next.count || 0)
+      && Number(metric?.assists || 0) === Number(next.assists || 0)
+      && String(metric?.athleteName || '') === String(next.athleteName || '');
+  });
 }
 
 function applyDefaultFixtureFilter(event, league) {
