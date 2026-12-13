@@ -23,7 +23,7 @@ export function canKick(state, uid, kind) {
   const ball = state.ball;
   return Boolean(body && ball && !state.goalSide && !state.countdown
     && (!state.kickoffTeam || body.team === state.kickoffTeam)
-    && (kind !== 'power' || !(body.powerCooldown > 0))
+    && (kind !== 'power' || (!state.kickoffTeam && !(body.powerCooldown > 0)))
     && Math.hypot(ball.x - body.x, ball.y - body.y) <= P.reach);
 }
 

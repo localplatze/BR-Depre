@@ -1277,6 +1277,7 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .game .actions #power {
   position: relative;
   inset: auto;
+  pointer-events: auto;
   touch-action: none;
   grid-area: 2 / 1;
   --button-base: #7f353a;

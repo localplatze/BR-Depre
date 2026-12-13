@@ -25,6 +25,11 @@
 
 .game.spectating #matchControlSettings { display: none; }
 
+.game.online-football .actions {
+  height: auto;
+  gap: clamp(12px, 3dvh, 24px) clamp(16px, 4vw, 36px);
+}
+
 .game .actions.custom-actions {
   --touch-size: clamp(44px, calc(min(19dvh, 16vw) * var(--action-scale)), 124px);
   width: max-content;

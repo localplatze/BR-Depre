@@ -1684,6 +1684,7 @@ function currentFootballField() {
 }
 function prepareGameScene(){
   const pitch=document.querySelector('.pitch');if(!pitch)return;let scene=pitch.querySelector('.pitch-scene');
+  pitch.closest('.game').classList.toggle('online-football', !roomData.localSolo);
   if (!scene) {
     scene = document.createElement('div');
     scene.className = 'pitch-scene physical-pitch';
@@ -1726,7 +1727,9 @@ function applyCamera(position, dt) {
     cameraSize = { width: scene.offsetWidth, height: scene.offsetHeight };
   }
   const { width, height } = cameraSize;
-  cameraScale = position ? (width < 850 ? 1.45 : 1.22) : 1;
+  const teamSize = roomData.config?.teamSize ?? roomData.teamSize;
+  const extraZoom = teamSize === 4 ? .14 : teamSize === 3 ? .10 : 0;
+  cameraScale = position ? (width < 850 ? 1.45 : 1.22) + extraZoom : 1;
   const maxX = (cameraScale - 1) * width / 2;
   const maxY = (cameraScale - 1) * height / 2;
   const targetX = position ? (-position.x / bounds.width) * width * cameraScale : 0;

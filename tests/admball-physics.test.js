@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {canKick, fieldMode, PHYSICS, stepMatch} from '../admball/physics.js';
+import {driveSoloPlayers} from '../admball/solo-match.js';
 
 const mode = fieldMode(1);
 const halfX = mode.width / 2;
@@ -41,9 +42,62 @@ test('chute exige alcance e saída liberada; power kick também exige recarga', 
   assert.equal(actions.size, 0);
 
   state.ball.x = x + PHYSICS.reach - 1;
+  state.positions.player.powerCooldown = 0;
+  assert.equal(canKick(state, 'player', 'power'), false);
+  actions.set('player', {kind: 'power', frames: 1});
+  stepMatch(state, mode, idle, actions, () => {});
+  assert.equal(state.ball.vx, 0);
+  assert.equal(state.positions.player.powerCooldown, 0);
   actions.set('player', {kind: 'shot', frames: 1});
   stepMatch(state, mode, idle, actions, () => {});
   assert.ok(state.ball.vx > 0);
+  state.ball.x = x + PHYSICS.reach - 1;
+  assert.equal(canKick(state, 'player', 'power'), true);
+});
+
+test('IA difícil usa sprint em disputa e faz uma pausa entre arrancadas', () => {
+  const players = {
+    blue: {uid: 'blue', team: 'blue'},
+    red: {uid: 'red', team: 'red', bot: true},
+    spectator: {uid: 'spectator', spectator: true},
+  };
+  const state = {
+    positions: {
+      blue: {x: -85, y: 0},
+      red: {x: 110, y: 0, stamina: 100},
+    },
+    ball: {x: 0, y: 0, vx: 0, vy: 0},
+  };
+  const config = {kind: 'solo', difficulty: 'hard'};
+  const inputs = new Map();
+  const drive = now => driveSoloPlayers({players, state, config}, mode, inputs, () => {}, now);
+  drive(0);
+  assert.equal(inputs.get('red').sprint, true);
+  drive(600);
+  assert.equal(inputs.get('red').sprint, false);
+  drive(2300);
+  assert.equal(inputs.get('red').sprint, true);
+  config.difficulty = 'easy';
+  inputs.clear();
+  drive(0);
+  assert.equal(inputs.get('red').sprint, false);
+});
+
+test('IA difícil usa power kick em posição de chute e chuta normalmente na saída', () => {
+  const players = {red: {uid: 'red', team: 'red', bot: true}};
+  const state = {
+    positions: {red: {team: 'red', x: 29, y: 0}},
+    ball: {x: 0, y: 0, vx: 0, vy: 0},
+  };
+  const config = {kind: 'solo', difficulty: 'hard'};
+  const inputs = new Map();
+  const actions = new Map();
+  const drive = now => driveSoloPlayers({players, state, config}, mode, inputs, actions.set.bind(actions), now);
+  drive(0);
+  assert.equal(actions.get('red'), 'power');
+  state.kickoffTeam = 'red';
+  drive(1);
+  assert.equal(actions.get('red'), 'shot');
 });
 
 test('jogador entra pela boca dos dois gols, bate no fundo e sai pela boca', () => {
