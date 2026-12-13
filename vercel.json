@@ -1,7 +1,4 @@
 {
-  "crons": [
-    { "path": "/api/cron-check-round", "schedule": "*/15 * * * *" }
-  ],
   "rewrites": [
     {
       "source": "/admball/shootout",
