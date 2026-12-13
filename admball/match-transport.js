@@ -106,18 +106,21 @@ export function createMatchTransport({ uid, hostUid, signal, onMessage, onStatus
     return peer?.state?.readyState === 'open' && peer.events?.readyState === 'open';
   }
 
-  function send(id, message, reliable = false) {
+  function sendPacket(id, packet, reliable) {
     const slot = peers.get(id);
     const channel = reliable ? slot?.events : slot?.state;
-    if (channel?.readyState !== 'open' || (!reliable && channel.bufferedAmount > 8192)) return false;
-    try { channel.send(JSON.stringify(message)); return true; } catch { return false; }
+    if (channel?.readyState !== 'open' || (!reliable && channel.bufferedAmount > 4096)) return false;
+    try { channel.send(packet); return true; } catch { return false; }
   }
 
   return {
     ready,
-    send,
+    send(id, message, reliable = false) {
+      return sendPacket(id, JSON.stringify(message), reliable);
+    },
     broadcast(message, reliable) {
-      for (const id of peers.keys()) send(id, message, reliable);
+      const packet = JSON.stringify(message);
+      for (const id of peers.keys()) sendPacket(id, packet, reliable);
     },
     sync(ids) {
       if (!hosting || !active) return;

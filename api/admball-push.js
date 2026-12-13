@@ -47,7 +47,7 @@ export default async function handler(req, res) {
     if (room?.hostUid !== uid || room.status !== 'waiting') return res.status(200).json({ sent: 0 });
 
     const devices = (await tokens.orderByChild('uid').equalTo(to).limitToFirst(20).once('value')).val();
-    if (!devices) return res.status(200).json({ sent: 0 });
+    if (!devices) return res.status(200).json({ sent: 0, reason: 'no_device' });
     const claimed = await inviteRef.transaction(current => {
       if (!current || current.expiresAt !== invite.expiresAt || current.expiresAt <= Date.now() || current.pushClaimed) return;
       return { ...current, pushClaimed: true };
@@ -63,12 +63,16 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify(entries.map(([, entry]) => ({
         to: entry.token, title: 'Convite no ADMBall', body: 'Você recebeu um convite para jogar.',
-        channelId: 'admball-invites', expiration: Math.floor(invite.expiresAt / 1000),
+        channelId: 'admball-invites', priority: 'high', sound: 'default',
+        expiration: Math.floor(invite.expiresAt / 1000),
         data: { type: 'admball-invite', recipientUid: to },
       }))),
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) throw new Error('Expo push request failed');
+    if (!response.ok) {
+      console.warn('ADMBall: Expo recusou a solicitação de push', response.status);
+      throw new Error('Expo push request failed');
+    }
     const { data } = await response.json();
     const tickets = Array.isArray(data) ? data : [];
     await Promise.allSettled(entries.map(([key, entry], index) =>
@@ -76,7 +80,15 @@ export default async function handler(req, res) {
         ? tokens.child(key).transaction(current => current?.uid === to && current.token === entry.token ? null : undefined)
         : Promise.resolve()));
     if (tickets.some(ticket => ticket.details?.error === 'DeviceNotRegistered')) await cleanDirectory(to);
-    return res.status(200).json({ sent: tickets.filter(ticket => ticket.status === 'ok').length });
+    const accepted = tickets.filter(ticket => ticket.status === 'ok');
+    console.info('ADMBall: resposta do Expo Push', {
+      receiptIds: accepted.map(ticket => ticket.id).filter(Boolean),
+      errors: tickets.filter(ticket => ticket.status === 'error').map(ticket => ticket.details?.error || 'Unknown'),
+    });
+    return res.status(200).json({
+      sent: accepted.length,
+      ...(!accepted.length ? { reason: 'provider_rejected' } : {}),
+    });
   } catch {
     return res.status(503).json({ error: 'Serviço de notificações indisponível.' });
   }

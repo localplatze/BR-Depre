@@ -433,7 +433,14 @@ function openSocialDialog(send = false) {
           void auth.currentUser.getIdToken().then(token => fetch('/api/admball-push', {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'send-invite', to: player.uid }),
-          })).catch(() => {});
+          })).then(async response => {
+            const result = await response.json();
+            if (!response.ok) throw new Error('Falha no envio');
+            if (result.reason === 'no_device') status.textContent = 'Convite no jogo enviado. A pessoa ainda não tem um celular registrado para avisos.';
+            else if (result.reason === 'provider_rejected') status.textContent = 'Convite no jogo enviado. O serviço de notificações recusou o aviso no celular.';
+          }).catch(() => {
+            status.textContent = 'Convite no jogo enviado. Não foi possível enviar o aviso no celular.';
+          });
         } catch {
           status.textContent = 'Convite indisponível. A pessoa pode ter saído ou já ter um convite seu.';
           button.disabled = false;
@@ -1270,7 +1277,12 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
       cancelAnimationFrame(raf);
       raf = 0;
       document.querySelector('#game').style.display = 'none';
-      showMatchResult(next, returnToRoomList);
+      showMatchResult(next, !duelMode && !isTournament ? () => {
+        if (roomId !== id) return;
+        root.style.display = 'block';
+        showRoom();
+        root.querySelector('#back')?.focus();
+      } : returnToRoomList);
       return;
     }
     else if (next.transport === 'webrtc') {
@@ -2241,7 +2253,10 @@ async function leaveRoom() {
     if (roomData.status === 'playing' && confirm('Sair da partida agora?')) exitSoloMatch();
     return;
   }
-  if (roomData?.status === 'finished') return;
+  if (roomData?.status === 'finished') {
+    returnToRoomList();
+    return;
+  }
   if (finalizingMatch === id || (roomData?.status === 'playing' && roomData.state?.phase === 'finished')) return;
   if (roomData?.tournamentId) {
     if (roomData.status === 'playing' && !confirm('Voltar à chave? Você poderá retomar este confronto.')) return;

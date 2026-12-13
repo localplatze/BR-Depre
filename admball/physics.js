@@ -58,7 +58,7 @@ export function kickoff(players, mode, kickoffTeam) {
       let y;
       if (isKicking && index === 0) {
         // Give the first player a genuine, immediately playable kickoff at center.
-        x = -direction * (P.playerRadius + 9);
+        x = -direction * (P.reach - 2);
         y = 0;
       } else if (!isKicking && index === 0) {
         // The nearest defender starts just outside the center circle, not deep in its half.
