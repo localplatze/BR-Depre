@@ -116,6 +116,9 @@ export default function AdministrativeScreen() {
   const [activeTab, setActiveTab] = useState('overview');
   const [players, setPlayers] = useState([]);
   const [memberships, setMemberships] = useState({});
+  const [upcomingBirthdays, setUpcomingBirthdays] = useState([]);
+  const [birthdaysLoading, setBirthdaysLoading] = useState(true);
+  const [birthdaysError, setBirthdaysError] = useState('');
   const [loadingRoster, setLoadingRoster] = useState(true);
   const [rosterError, setRosterError] = useState('');
   const [search, setSearch] = useState('');
@@ -166,6 +169,14 @@ export default function AdministrativeScreen() {
           get(ref(database, `seasons/${SEASON}/status`)).catch(() => null),
         ]);
         const userEntries = Object.entries(usersSnapshot.val() || {});
+        const birthdayResults = await Promise.all(userEntries.map(async ([uid]) => {
+          try {
+            const snapshot = await get(ref(database, `privateUsers/${uid}/profile/birthDate`));
+            return { uid, birthDate: snapshot.val(), unreadable: false };
+          } catch {
+            return { uid, birthDate: null, unreadable: true };
+          }
+        }));
         const roster = userEntries.map(([uid, user = {}]) => ({
           uid,
           name: String(user.name || user.customTeamName || '').trim() || `Jogador ${uid.slice(0, 6)}`,
@@ -197,12 +208,17 @@ export default function AdministrativeScreen() {
         const membershipMap = Object.fromEntries(savedMemberships);
         setPlayers(roster.map((player) => membershipMap[player.uid]?.eligible === true ? { ...player, approvalStatus: 'approved' } : player));
         setMemberships(membershipMap);
+        setUpcomingBirthdays(selectUpcomingBirthdays(userEntries, birthdayResults));
+        setBirthdaysError(birthdayResults.some((birthday) => birthday.unreadable)
+          ? 'Algumas datas não puderam ser carregadas. Confira a permissão de leitura dos perfis.' : '');
+        setBirthdaysLoading(false);
         setSeasonStatus(seasonStatusSnapshot?.val?.() ?? null);
         setRosterError('');
         setLoadingRoster(false);
       } catch {
         if (!alive) return;
         setRosterError('Não consegui carregar os perfis. Confira a conexão e a permissão de leitura da lista de jogadores.');
+        setBirthdaysLoading(false);
         setLoadingRoster(false);
       }
     }
@@ -478,6 +494,7 @@ export default function AdministrativeScreen() {
                   onDelete={() => requestDeleteAccount(player.uid)}
                 />)
                   : <View style={styles.emptyState}><MaterialDesignIcons name="account-search-outline" size={25} color="#AFC5DD" /><Text style={styles.emptyTitle}>Nenhum jogador encontrado</Text><Text style={styles.emptyDetail}>Ajuste o nome da busca e tente novamente.</Text></View>}
+            <UpcomingBirthdays birthdays={upcomingBirthdays} loading={birthdaysLoading} error={birthdaysError} />
           </>
         ) : activeTab === 'superliga' ? <SuperligaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'supercopa' ? <SupercopaManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'recopa' ? <RecopaManager players={players} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'restaUm' ? <RestaUmManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'libertadores' ? <LibertadoresManager players={players} memberships={memberships} loadingRoster={loadingRoster} rosterError={rosterError} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'cinturao' ? <CinturaoManager players={players} memberships={memberships} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'formulaDepre' ? <FormulaDepreManager players={players} memberships={memberships} seasonStatus={seasonStatus} adminUid={adminUid} /> : activeTab === 'awards' ? <AwardsManager players={players} memberships={memberships} adminUid={adminUid} /> : activeTab === 'content' ? <ContentManager players={players} memberships={memberships} adminUid={adminUid} /> : <AdminModulePanel module={ADMIN_MODULES[activeTab]} seasonStatus={seasonStatus} />}
       </ScrollView>
@@ -490,6 +507,66 @@ function AdminTab({ label, selected, onPress }) {
   return <Pressable accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} style={[styles.tab, selected && styles.tabSelected]}>
     <Text numberOfLines={1} style={[styles.tabText, selected && styles.tabTextSelected]}>{label}</Text>
   </Pressable>;
+}
+
+function UpcomingBirthdays({ birthdays, loading, error }) {
+  return <View style={styles.birthdaysPanel}>
+    <View style={styles.birthdaysHeading}>
+      <View style={styles.birthdaysHeadingCopy}>
+        <Text style={styles.birthdaysTitle}>Próximos aniversários</Text>
+        <Text style={styles.birthdaysSubtitle}>Os cinco que chegam primeiro</Text>
+      </View>
+      <MaterialDesignIcons name="cake-variant-outline" size={23} color="#F5D16B" />
+    </View>
+    {loading ? <View style={styles.birthdaysLoading}><ActivityIndicator color="#F5D16B" /><Text style={styles.birthdaysEmpty}>Buscando datas…</Text></View>
+      : birthdays.length ? birthdays.map((birthday) => <View key={birthday.uid} style={styles.birthdayRow}>
+        <View style={styles.birthdayDate}>
+          <Text style={styles.birthdayDateText}>{formatBirthdayDate(birthday.date)}</Text>
+        </View>
+        <View style={styles.birthdayCopy}>
+          <Text numberOfLines={1} style={styles.birthdayName}>{birthday.name}</Text>
+          <Text style={styles.birthdayCountdown}>{birthday.daysUntil === 0 ? 'Hoje' : birthday.daysUntil === 1 ? 'Amanhã' : `Em ${birthday.daysUntil} dias`}</Text>
+        </View>
+        {birthday.daysUntil === 0 && <View style={styles.birthdayToday}><Text style={styles.birthdayTodayText}>HOJE</Text></View>}
+      </View>)
+        : <Text style={styles.birthdaysEmpty}>{error ? 'Não foi possível carregar os aniversários.' : 'Nenhum aniversário próximo encontrado.'}</Text>}
+    {!!error && birthdays.length > 0 && <Text style={styles.birthdaysError}>{error}</Text>}
+  </View>;
+}
+
+function selectUpcomingBirthdays(userEntries, birthdayResults) {
+  const names = Object.fromEntries(userEntries.map(([uid, user = {}]) => [
+    uid, String(user.name || user.customTeamName || '').trim() || `Jogador ${uid.slice(0, 6)}`,
+  ]));
+  const todayParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Manaus', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  const year = Number(todayParts.year);
+  const today = Date.UTC(year, Number(todayParts.month) - 1, Number(todayParts.day), 12);
+
+  return birthdayResults.flatMap(({ uid, birthDate }) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthDate || ''));
+    if (!match || !names[uid]) return [];
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const validation = new Date(Date.UTC(Number(match[1]), month - 1, day, 12));
+    if (validation.getUTCMonth() !== month - 1 || validation.getUTCDate() !== day) return [];
+
+    let nextYear = year;
+    let nextDate = new Date(Date.UTC(nextYear, month - 1, day, 12));
+    while (nextDate.getUTCMonth() !== month - 1 || nextDate.getUTCDate() !== day || nextDate.getTime() < today) {
+      nextYear++;
+      nextDate = new Date(Date.UTC(nextYear, month - 1, day, 12));
+    }
+    const date = `${nextYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return [{ uid, name: names[uid], date, daysUntil: Math.round((nextDate.getTime() - today) / 86400000) }];
+  }).sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name, 'pt-BR')).slice(0, 5);
+}
+
+function formatBirthdayDate(value) {
+  const date = new Date(`${value}T12:00:00Z`);
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' })
+    .format(date).replace('.', '');
 }
 
 function PlayerMembershipCard({ player, membership, expanded, disabled, saving, paymentStatus, onExpand, onEligibilityChange, onTournamentChange, onPaymentChange, onDelete }) {
@@ -718,6 +795,22 @@ const styles = StyleSheet.create({
   approvalCopy: { flex: 1, minWidth: 0 },
   approvalName: { color: '#F5F2E8', fontSize: 11, fontWeight: '900' },
   approvalEmail: { color: '#BEB59E', fontSize: 9, marginTop: 3 },
+  birthdaysPanel: { marginTop: 22, padding: 14, borderRadius: 15, borderWidth: 1, borderColor: '#5C573E', backgroundColor: '#172A3F' },
+  birthdaysHeading: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 },
+  birthdaysHeadingCopy: { flex: 1 },
+  birthdaysTitle: { color: '#F3F6FB', fontSize: 15, fontWeight: '900' },
+  birthdaysSubtitle: { color: '#AFC0D1', fontSize: 10, marginTop: 3 },
+  birthdaysLoading: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  birthdaysEmpty: { color: '#AFC5DD', fontSize: 11, lineHeight: 16, paddingVertical: 13, textAlign: 'center' },
+  birthdaysError: { color: '#FFD987', fontSize: 9, lineHeight: 14, marginTop: 8 },
+  birthdayRow: { minHeight: 57, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(195,206,219,.12)' },
+  birthdayDate: { minWidth: 64, paddingHorizontal: 8, paddingVertical: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: '#2D332F' },
+  birthdayDateText: { color: '#F5D16B', fontSize: 11, fontWeight: '900', textTransform: 'capitalize' },
+  birthdayCopy: { flex: 1, minWidth: 0 },
+  birthdayName: { color: '#E8EEF5', fontSize: 12, fontWeight: '800' },
+  birthdayCountdown: { color: '#9EB2C7', fontSize: 9, marginTop: 3 },
+  birthdayToday: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 999, backgroundColor: '#294435' },
+  birthdayTodayText: { color: '#C7F49D', fontSize: 8, fontWeight: '900', letterSpacing: .5 },
   approveButton: { minHeight: 34, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 8, backgroundColor: '#B9F276' },
   approveText: { color: '#092447', fontSize: 9, fontWeight: '900' },
   rosterLoading: { minHeight: 130, alignItems: 'center', justifyContent: 'center', gap: 9 },

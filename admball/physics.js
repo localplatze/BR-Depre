@@ -57,12 +57,13 @@ export function kickoff(players, mode, kickoffTeam) {
       let x;
       let y;
       if (isKicking && index === 0) {
-        // Give the first player a genuine, immediately playable kickoff at center.
-        x = -direction * (P.reach - 2);
+        // Keep both kickoff players clearly outside the center circle.
+        // The kicking player can run onto the ball during the kickoff window.
+        x = -direction * (mode.circle + P.playerRadius + 22);
         y = 0;
       } else if (!isKicking && index === 0) {
-        // The nearest defender starts just outside the center circle, not deep in its half.
-        x = -direction * (mode.circle + P.playerRadius + 8);
+        // Mirror the kickoff player so neither side crowds the center spot.
+        x = -direction * (mode.circle + P.playerRadius + 22);
         y = 0;
       } else {
         const depth = mode.circle + P.playerRadius + 38 + Math.floor(Math.max(0, index - 1) / 2) * 42;

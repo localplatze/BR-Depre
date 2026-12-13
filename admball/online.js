@@ -694,11 +694,7 @@ function startSoloMatch(config, kickoffTeam) {
 
 function finishSoloMatch() {
   roomData.status = 'finished';
-  cancelAnimationFrame(raf);
-  raf = 0;
-  setMatchAudio(false);
-  updateScoreboard(roomData.state.score);
-  showMatchResult(roomData, exitSoloMatch);
+  void showEndSequence(roomData, exitSoloMatch);
 }
 
 function exitSoloMatch() {
@@ -1291,15 +1287,18 @@ function enterRoom(id, isHost = rooms[id]?.hostUid === me.uid, isTournament = fa
       stopRoom = null;
       if (!next.temporaryResult || next.hostUid !== me.uid) cancelRoomDisconnect();
       closeMatchTransport();
-      cancelAnimationFrame(raf);
-      raf = 0;
-      document.querySelector('#game').style.display = 'none';
-      showMatchResult(next, !duelMode && !isTournament ? () => {
+      const onReturn = !duelMode && !isTournament ? () => {
         if (roomId !== id) return;
         root.style.display = 'block';
         showRoom();
         root.querySelector('#back')?.focus();
-      } : returnToRoomList);
+      } : returnToRoomList;
+      if (penaltyMode || ticMode) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        document.querySelector('#game').style.display = 'none';
+        showMatchResult(next, onReturn);
+      } else void showEndSequence(next, onReturn);
       return;
     }
     else if (next.transport === 'webrtc') {
@@ -1776,13 +1775,50 @@ function showGoalCard(event) {
   const name = scorer?.name || teamLabel(team);
   const tally = (roomData.state?.score || [0, 0]).join(' — ');
   banner.className = `goal-banner ${team}`;
-  banner.innerHTML = `<div class="goal-flash">${event.ownGoal ? 'GOL CONTRA' : 'GOOOL!'}</div>
+  banner.innerHTML = `<div class="goal-flash"><span class="goal-kicker">${event.ownGoal ? 'GOL CONTRA' : 'GOL'}</span><strong>${event.ownGoal ? 'Ponto para o adversário' : 'GOOOL!'}</strong></div>
     <div class="goal-row">${face}<div class="goal-copy"><strong>${escapeHtml(name)}</strong>
     ${assist && !event.ownGoal ? `<small>Assistência · ${escapeHtml(assist.name || 'Jogador')}</small>` : ''}
     </div><span class="goal-tally">${escapeHtml(tally)}</span></div>`;
   clearTimeout(goalBannerTimer);
   requestAnimationFrame(() => banner.classList.add('show'));
   goalBannerTimer = setTimeout(() => banner.classList.remove('show'), 2500);
+}
+
+function showFullTimeCard(match) {
+  const banner = document.querySelector('#goalBanner');
+  if (!banner) return;
+  const [blue, red] = finalScore(match);
+  const winner = blue === red ? 'Empate' : `${teamLabel(blue > red ? 'blue' : 'red')} venceu`;
+  banner.className = 'goal-banner final';
+  banner.innerHTML = `<div class="goal-flash"><span class="goal-kicker">APITO FINAL</span><strong>Partida encerrada</strong></div>
+    <div class="goal-row final-score-row"><span class="final-team blue">Azul <b>${blue}</b></span>
+      <span class="final-score-divider">—</span><span class="final-team red">Vermelho <b>${red}</b></span></div>
+    <div class="final-winner">${escapeHtml(winner)}</div>`;
+  clearTimeout(goalBannerTimer);
+  requestAnimationFrame(() => banner.classList.add('show'));
+  goalBannerTimer = setTimeout(() => banner.classList.remove('show'), 2600);
+}
+
+let endSequenceRoom = null;
+async function showEndSequence(match, onReturn) {
+  const sequenceId = roomId || String(match.finishedAt || 'solo-match');
+  if (endSequenceRoom === sequenceId || document.querySelector('#matchResult')) return;
+  endSequenceRoom = sequenceId;
+  cancelAnimationFrame(raf);
+  raf = 0;
+  setMatchAudio(false);
+  const game = document.querySelector('#game');
+  root.style.display = 'none';
+  game.style.display = 'block';
+  game.classList.add('is-ending');
+  updateScoreboard(finalScore(match));
+  showFullTimeCard(match);
+  await new Promise(resolve => setTimeout(resolve, 2200));
+  if (endSequenceRoom !== sequenceId) return;
+  document.querySelector('#goalBanner')?.classList.remove('show');
+  game.style.display = 'none';
+  game.classList.remove('is-ending');
+  showMatchResult(match, onReturn);
 }
 
 let frames = 0, fpsSince = 0, accumulator = 0, goalPause = 0, lastPostSound = -Infinity;

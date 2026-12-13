@@ -68,18 +68,21 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
       const dx = targetX - body.x;
       const dy = targetY - body.y + error;
       const scale = skill.speed / Math.max(24, Math.hypot(dx, dy));
-      const sprintThreshold = level === 'hard' ? 58 : 82;
-      const sprint = skill.sprint && chasing && distance(player) > sprintThreshold && (body.stamina ?? 100) > 20;
+      const chaseDistance = distance(player);
+      const sprintThreshold = level === 'hard' ? 48 : 66;
+      const stamina = body.stamina ?? 100;
+      const sprint = skill.sprint && chasing && chaseDistance > sprintThreshold && stamina > 12;
       inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint, time: now });
 
       if (chasing && canKick(state, player.uid, 'shot')) {
         const shot = Math.atan2(ball.y - body.y, ball.x - body.x);
         const angle = Math.atan2(Math.sin(shot - aim), Math.cos(shot - aim));
         if (Math.abs(angle) < (level === 'easy' ? .35 : .53)) {
-          const goalDistance = Math.abs(goalX - ball.x);
-          const powerRange = level === 'hard' ? field.width * .68 : field.width * .48;
-          const powerAlignment = level === 'hard' ? .5 : .36;
-          const choosePower = level !== 'easy' && goalDistance < powerRange
+          const goalDistance = Math.hypot(goalX - ball.x, targetBallY);
+          const powerRange = level === 'hard' ? field.width * .82 : field.width * .68;
+          const powerMinimum = field.width * .13;
+          const powerAlignment = level === 'hard' ? .48 : .38;
+          const choosePower = goalDistance > powerMinimum && goalDistance < powerRange
             && Math.abs(angle) < powerAlignment && canKick(state, player.uid, 'power');
           queueAction(player.uid, choosePower ? 'power' : 'shot');
         }
