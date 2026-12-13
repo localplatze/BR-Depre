@@ -46,15 +46,33 @@ function collideGoalNet(body, previous, halfX, opening) {
   }
 }
 
-export function kickoff(players, mode) {
+export function kickoff(players, mode, kickoffTeam) {
   const positions = {};
   for (const team of ['blue', 'red']) {
     const side = Object.values(players).filter(player => !player.spectator && player.team === team);
+    const direction = team === 'blue' ? 1 : -1;
+    const isKicking = team === kickoffTeam;
     side.forEach((player, index) => {
+      const lane = (index - (side.length - 1) / 2) * Math.min(48, mode.height / Math.max(3, side.length));
+      let x;
+      let y;
+      if (isKicking && index === 0) {
+        // Give the first player a genuine, immediately playable kickoff at center.
+        x = -direction * (P.playerRadius + 9);
+        y = 0;
+      } else if (!isKicking && index === 0) {
+        // The nearest defender starts just outside the center circle, not deep in its half.
+        x = -direction * (mode.circle + P.playerRadius + 8);
+        y = 0;
+      } else {
+        const depth = mode.circle + P.playerRadius + 38 + Math.floor(Math.max(0, index - 1) / 2) * 42;
+        x = -direction * depth;
+        y = lane + (index % 2 ? 18 : -18);
+      }
       positions[player.uid] = {
         team,
-        x: mode.width * (team === 'blue' ? -.31 : .31),
-        y: (index - (side.length - 1) / 2) * 48,
+        x,
+        y,
         vx: 0, vy: 0, stamina: 100, recharge: 0, powerCooldown: 0,
       };
     });

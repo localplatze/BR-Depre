@@ -206,6 +206,7 @@ function openTournamentRoom(id) {
 }
 
 function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class="mark">A</div><div><strong>ADMBall</strong><small>FUTEBOL ENTRE AMIGOS</small></div></div></header><section class="welcome"><div class="eyebrow">MINIJOGOS · BR-DEPRESSÃO</div><h1>Partiu pro jogo?</h1><p>Entre com a mesma conta do app para encontrar salas, jogar e acompanhar os resultados.</p></section><form class="login-card" id="browserLogin"><label>Email<input id="loginEmail" type="email" autocomplete="username" placeholder="voce@email.com" required></label><label>Senha<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Sua senha" required></label><button class="primary" type="submit">Entrar e ver salas</button><div class="login-error" role="alert">${esc(root.dataset.error||'')}</div><small>Este acesso é para testar o ADMBall no navegador com sua conta do app.</small></form>`;document.querySelector('#browserLogin').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;button.textContent='Entrando…';root.dataset.error='';try{const credential=await signInWithEmailAndPassword(auth,document.querySelector('#loginEmail').value.trim(),document.querySelector('#loginPassword').value);const fields=['name','customTeamName','shieldUrl','shieldConfig','useCustomShield'];const values=await Promise.all(fields.map(field=>get(ref(db,`users/${credential.user.uid}/${field}`)).then(s=>s.val()).catch(()=>null)));const p=Object.fromEntries(fields.map((field,i)=>[field,values[i]]));connectionState='connecting';identify({uid:credential.user.uid,name:p.name||credential.user.displayName||'Jogador',teamName:p.customTeamName||'Time sem nome',shield:p.useCustomShield&&p.shieldConfig?{config:p.shieldConfig}:{url:p.shieldUrl||p.favoriteTeam?.logo||null}});subscribeRooms()}catch(error){root.dataset.error=error.code==='auth/invalid-credential'?'Email ou senha incorretos.':error.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde um pouco e tente novamente.':'Não foi possível entrar. Confira sua conexão e os dados.';render()}};return}
+if (!duelMode && footballEntry === 'home' && connectionState === 'connecting') { renderFootballEntryLoading(); return; }
 if (!duelMode && auth.currentUser?.uid === me.uid) void personalControls.load(me.uid);
 if (tournamentView && !ticMode) { renderTournament(); return; }
 if (!duelMode && footballEntry === 'solo') {
@@ -222,6 +223,10 @@ if (!duelMode && footballEntry === 'ranking') {
     },
     onBack: () => openFootballEntry('home', '#footballRanking'),
   });
+  return;
+}
+if (!duelMode && footballEntry === 'rooms' && connectionState === 'ready') {
+  renderFootballRoomFinder();
   return;
 }
 if (!duelMode && connectionState === 'ready' && footballEntry !== 'rooms') {
@@ -272,7 +277,17 @@ let roomPage = 0;
 let roomHistory = false;
 let footballEntry = 'home';
 
+function renderFootballEntryLoading() {
+  root.innerHTML = `<section class="entry-bootstrap-loading" role="status" aria-live="polite">
+    <div class="entry-wordmark">ADM<span>Ball</span></div>
+    <span class="bridge-spinner" aria-hidden="true"></span>
+    <strong>Preparando o ADMBall</strong>
+    <small>Carregando jogadores e partidas…</small>
+  </section>`;
+}
+
 function openFootballEntry(view, focusSelector) {
+  if (view === 'rooms') selectedFinderRoom = null;
   footballEntry = view;
   roomPage = 0;
   roomHistory = false;
@@ -351,14 +366,16 @@ function refreshSocialControls() {
   const target = root.querySelector('#footballPlayers');
   if (!target) return;
   const players = social.onlinePlayers();
-  const avatars = players.slice(0, 8).map(player => {
+  const visiblePlayers = players.slice(0, 5);
+  const avatars = visiblePlayers.map(player => {
     const appearance = player.avatarSvg ? player : Object.values(rooms)
       .map(room => room.players?.[player.uid]).find(member => member?.avatarSvg || member?.shield) || player;
     return `<span class="entry-online-avatar" title="${esc(player.name)}">${playerIdentityMarkup(appearance, 'room-player-art')}</span>`;
   }).join('');
+  const overflowCount = Math.max(0, players.length - visiblePlayers.length);
   target.innerHTML = social.ready
-    ? `<span class="entry-online-label"><i aria-hidden="true"></i>${players.length} ${players.length === 1 ? 'jogador online' : 'jogadores online'}</span>
-      ${avatars ? `<div class="football-entry-avatars">${avatars}</div>` : ''}`
+    ? `<span class="entry-online-label"><i aria-hidden="true"></i>Jogadores online <b>${players.length}</b></span>
+      ${avatars ? `<div class="football-entry-avatars">${avatars}${overflowCount ? `<span class="entry-online-overflow" title="Mais ${overflowCount} jogadores online">+${overflowCount}</span>` : ''}</div>` : ''}`
     : '<span>Presença indisponível</span>';
 }
 
@@ -501,7 +518,7 @@ function renderFootballEntry() {
       <nav class="football-entry-actions" aria-label="Opções de jogo">
         ${home ? `
           ${action('footballSolo', 'player', 'Jogar sozinho', 'Escolha as regras', 'lime')}
-          ${action('footballOnline', 'players', 'Jogar online', 'Encontrar jogadores', 'cyan')}
+          ${action('footballOnline', 'players', 'Jogar online', 'Encontre jogadores', 'cyan')}
           ${action('footballCreate', 'plus', 'Criar sala', 'Jogue com seu grupo', 'blue')}
         ` : `
           ${action('footballQuick', 'players', 'Partida rápida', 'Duelo 1 × 1', 'lime')}
@@ -514,7 +531,7 @@ function renderFootballEntry() {
     root.querySelector('#footballOnline')?.addEventListener('click', () => openFootballEntry('online', '#footballQuick'));
     root.querySelector('#footballSolo')?.addEventListener('click', () => openFootballEntry('solo', '#soloBack'));
     root.querySelector('#footballBack')?.addEventListener('click', () => openFootballEntry('home', '#footballOnline'));
-    root.querySelector('#footballRooms')?.addEventListener('click', () => openFootballEntry('rooms', '#available'));
+    root.querySelector('#footballRooms')?.addEventListener('click', () => openFootballEntry('rooms', '#finderBack'));
     root.querySelector('#footballPrivate')?.addEventListener('click', openPrivateRoom);
     root.querySelector('#footballInvites').onclick = () => openSocialDialog();
     root.querySelector('#footballRanking').onclick = () => openFootballEntry('ranking', '[data-back]');
@@ -539,14 +556,23 @@ function renderSoloSetup() {
   root.innerHTML = `<section class="football-entry solo-entry">
     <div class="football-entry-info"><button class="secondary" id="soloBack">Voltar</button><h1>Jogar sozinho</h1>
       <p id="soloFormatSummary"></p></div>
-    <div class="football-entry-field" aria-hidden="true"></div>
+    <div class="solo-preview">
+      <div class="solo-pitch" aria-hidden="true">
+        <div class="solo-pitch-lines"><i></i><i></i></div>
+        <div class="solo-formation solo-formation-blue"></div>
+        <div class="solo-formation solo-formation-red"></div>
+        <span class="ball-preview solo-pitch-ball"></span>
+      </div>
+      <small id="soloPreviewCount" aria-live="polite"></small>
+    </div>
     <form id="soloSetup">
       <div class="solo-settings">
         <label>Times<select name="teamSize">${options(Object.fromEntries(TEAM_SIZES.map(size => [size, `${size} × ${size}`])), soloOptions.teamSize)}</select></label>
         <label>Dificuldade<select name="difficulty">${options({ easy: 'Fácil', medium: 'Médio', hard: 'Difícil' }, soloOptions.difficulty)}</select></label>
-        <label>Formato<select name="format">${options(soloFormats, soloOptions.format)}</select></label>
-        <label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label>
       </div>
+      <fieldset><legend>Formato</legend><div class="solo-formats">${Object.entries(soloFormats).map(([format, label], index) =>
+        `<label><input type="radio" name="format" value="${format}" ${format === soloOptions.format ? 'checked' : ''}><span aria-hidden="true">${['◷', '★', '◎', 'ϟ'][index]}</span>${label}</label>`).join('')}</div></fieldset>
+      <div class="solo-settings"><label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label></div>
       <fieldset><legend>Bola</legend><div class="solo-balls">${Object.entries(ballModels).map(([model, label]) =>
         `<label><input type="radio" name="ballModel" value="${model}" ${model === soloOptions.ballModel ? 'checked' : ''}><span class="ball-preview" data-ball-model="${model}" aria-hidden="true"></span>${label}</label>`).join('')}</div></fieldset>
       <button class="primary" type="submit">Começar partida</button>
@@ -566,8 +592,21 @@ function renderSoloSetup() {
       goalRush: '90 segundos em campo curto.',
     }[format];
   };
-  form.elements.format.addEventListener('change', updateFormat);
+  const updatePreview = () => {
+    const size = Number(form.elements.teamSize.value);
+    const markers = Array.from({ length: size }, () => '<i></i>').join('');
+    form.parentElement.querySelectorAll('.solo-formation').forEach(team => {
+      team.innerHTML = markers;
+    });
+    root.querySelector('.solo-pitch-ball').dataset.ballModel = form.elements.ballModel.value;
+    root.querySelector('#soloPreviewCount').textContent = `${size} × ${size}`;
+  };
+  form.addEventListener('change', event => {
+    if (event.target.name === 'format') updateFormat();
+    if (['teamSize', 'ballModel'].includes(event.target.name)) updatePreview();
+  });
   updateFormat();
+  updatePreview();
   root.querySelector('#soloBack').onclick = () => openFootballEntry('home', '#footballSolo');
   form.onsubmit = event => {
     event.preventDefault();
@@ -618,7 +657,7 @@ function startSoloMatch(config, kickoffTeam) {
     teamSize: config.teamSize, duration: config.durationSeconds, ballModel: config.ballModel,
     startedAt: Date.now(),
     state: {
-      positions: kickoff(players, fieldMode(config.field.size)), ball: { x: 0, y: 0, vx: 0, vy: 0 },
+      positions: kickoff(players, fieldMode(config.field.size), kickoffTeam), ball: { x: 0, y: 0, vx: 0, vy: 0 },
       score: [0, 0], countdown: 3, kickoffTeam, kickoffTime: 7, clock: config.durationSeconds,
     },
   };
@@ -688,6 +727,88 @@ function selectRoomTab(history) {
 
 function showAvailable() {
   selectRoomTab(false);
+}
+
+let selectedFinderRoom = null;
+
+function renderFootballRoomFinder() {
+  if (!root.querySelector('.room-finder')) {
+    root.innerHTML = `<section class="room-finder">
+      <div class="room-finder-header">
+        <button class="secondary" id="finderBack">← Voltar</button>
+        <h1>Encontrar sala</h1>
+        <button class="secondary" id="finderCode">Entrar com código</button>
+      </div>
+      <div class="room-finder-grid">
+        <div class="room-finder-directory"><div id="finderList"></div>
+          <button class="secondary" id="finderCreate">＋ Criar sala</button></div>
+        <section id="finderDetails" aria-label="Prévia da sala"></section>
+      </div>
+    </section>`;
+    root.querySelector('#finderBack').onclick = () => openFootballEntry('online', '#footballRooms');
+    root.querySelector('#finderCode').onclick = openPrivateRoom;
+    root.querySelector('#finderCreate').onclick = createDialog;
+  }
+  const entries = Object.entries(rooms)
+    .filter(([, room]) => room && isPublicRoom(room) && !room.tournamentId && matchesMode(room) &&
+      room.transport === 'webrtc' && ['waiting', 'playing'].includes(room.status))
+    .sort(([, a], [, b]) => Number(a.status === 'playing') - Number(b.status === 'playing') ||
+      (b.createdAt || 0) - (a.createdAt || 0))
+    .map(([id, room]) => {
+      const size = TEAM_SIZES.includes(Number(room.teamSize)) ? Number(room.teamSize) : 1;
+      const players = Object.values(room.players || {}).filter(player => !player.spectator);
+      const counts = ['blue', 'red'].map(team => players.filter(player => player.team === team).length);
+      return { id, room, size, counts, name: room.players?.[room.hostUid]?.name || room.hostName || 'Jogador' };
+    });
+  const selected = entries.find(entry => entry.id === selectedFinderRoom) || entries[0];
+  selectedFinderRoom = selected?.id ?? null;
+  const list = root.querySelector('#finderList');
+  const details = root.querySelector('#finderDetails');
+  const focusedRoom = list.contains(document.activeElement) ? document.activeElement.dataset.finderRoom : null;
+  const scrollTop = list.scrollTop;
+  list.innerHTML = entries.length ? entries.map(({ id, room, size, counts, name }) => {
+    const full = counts.every(count => count >= size);
+    const status = room.status === 'playing' ? 'Em jogo' : full ? 'Lotada' : 'Com vagas';
+    return `<button type="button" class="finder-room" data-finder-room="${esc(id)}" aria-pressed="${id === selectedFinderRoom}">
+      <strong>Sala de ${esc(name)}</strong><span>${size} × ${size} · ${counts[0] + counts[1]}/${size * 2}</span>
+      <small data-status="${status}">${status}</small></button>`;
+  }).join('') : '<div class="empty"><strong>Nenhuma sala aberta agora</strong>Crie uma sala ou entre com um código de convite.</div>';
+  list.scrollTop = scrollTop;
+  for (const button of list.querySelectorAll('[data-finder-room]')) {
+    if (button.dataset.finderRoom === focusedRoom) button.focus({ preventScroll: true });
+    button.onclick = () => { selectedFinderRoom = button.dataset.finderRoom; renderFootballRoomFinder(); };
+  }
+  if (!selected) {
+    details.hidden = true;
+    details.innerHTML = '';
+    return;
+  }
+  details.hidden = false;
+  const { id, room, size, counts } = selected;
+  const markers = count => Array.from({ length: size }, (_, index) =>
+    `<i${index >= count ? ' class="finder-vacancy"' : ''}></i>`).join('');
+  const format = room.config?.format || 'classic';
+  const duration = MATCH_FORMATS[format]?.limitSeconds ?? room.config?.durationSeconds ?? room.duration ?? 120;
+  const watching = room.status === 'playing' || Boolean(room.players?.[me.uid]) || room.config?.kingCourt;
+  const canJoin = room.status === 'waiting' && !room.players?.[me.uid] && !room.seriesResults?.length;
+  details.innerHTML = `<div class="solo-pitch finder-pitch" role="img" aria-label="Azul: ${counts[0]} de ${size}. Vermelho: ${counts[1]} de ${size}.">
+    <div class="solo-pitch-lines"><i></i><i></i></div>
+    <div class="solo-formation solo-formation-blue">${markers(counts[0])}</div>
+    <div class="solo-formation solo-formation-red">${markers(counts[1])}</div>
+    <span class="ball-preview solo-pitch-ball" data-ball-model="${esc(room.config?.ballModel || room.ballModel || 'classic')}"></span>
+  </div>
+  <h2>Sala de ${esc(selected.name)}</h2>
+  <p>${esc(soloFormats[format] || 'Normal')}${format === 'firstToThree' ? '' : ` · ${Math.round(duration / 6) / 10} min`}</p>
+  <div class="finder-actions">
+    ${watching ? `<button class="primary" id="finderWatch">${room.players?.[me.uid] ? 'Voltar à sala' : room.status === 'playing' ? 'Assistir partida' : 'Ver fila da quadra'}</button>` : ''}
+    ${canJoin ? ['blue', 'red'].map((team, index) => `<button class="primary" data-finder-team="${team}" ${counts[index] >= size ? 'disabled' : ''}>${counts[index] >= size ? (index ? 'Vermelho cheio' : 'Azul cheio') : (index ? 'Entrar no vermelho' : 'Entrar no azul')}</button>`).join('') : ''}
+    ${room.hostUid === me.uid || me.isAdmin ? '<button class="secondary" id="finderDelete">Apagar sala</button>' : ''}
+  </div>`;
+  details.querySelector('#finderDelete')?.addEventListener('click', () => deleteHostedRoom(id));
+  details.querySelector('#finderWatch')?.addEventListener('click', () => join(id, null, true));
+  for (const button of details.querySelectorAll('[data-finder-team]')) {
+    button.onclick = () => join(id, button.dataset.finderTeam, false);
+  }
 }
 
 function renderRoomPage() {
@@ -1207,9 +1328,10 @@ function showRoom(){
   const players=Object.values(roomData.players||{}),blue=players.filter(p=>!p.spectator&&p.team==='blue'),red=players.filter(p=>!p.spectator&&p.team==='red'),spectators=players.filter(p=>p.spectator),cap=roomData.teamSize||1,waiting=roomData.status==='waiting',host=roomData.hostUid===me.uid,ready=blue.length>0&&red.length>0;
   const hostName=roomData.players?.[roomData.hostUid]?.name||roomData.hostName||'Jogador',durationOptions=[120,180,300],defaultDuration=cap<3?120:cap===3?180:300,duration=durationOptions.includes(Number(roomData.duration))?Number(roomData.duration):defaultDuration;
   const tournamentMatch = Boolean(roomData.tournamentId);
+  const compactLobby = !duelMode && waiting && !tournamentMatch;
   const myPlayer=roomData.players?.[me.uid],teamAction=(team,members)=>{if(!waiting)return '';const onTeam=!myPlayer?.spectator&&myPlayer?.team===team;if(onTeam)return `<button class="team-select team-select-${team}" disabled>VOCÊ ESTÁ NESTE TIME</button>`;if(tournamentMatch)return '';if(members.length>=cap)return '<p class="team-full" role="status">TIME COMPLETO</p>';return `<button class="team-select team-select-${team}" data-switch-team="${team}">ENTRAR NO ${team==='blue'?'AZUL':'VERMELHO'}</button>`};
   root.classList.add('in-room');
-  root.innerHTML=`<section class="room-lobby-screen" aria-label="Lobby da partida">
+  root.innerHTML=`<section class="room-lobby-screen${compactLobby ? ' room-lobby-compact' : ''}" aria-label="Lobby da partida">
     <header class="lobby-topbar"><button id="back" class="lobby-back" aria-label="Voltar às salas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg><span>Salas</span></button><div class="lobby-brand"><span class="lobby-brand-mark">A</span><span><strong>ADMBall</strong><small>LOBBY DA PARTIDA</small></span></div><div class="lobby-live"><i></i>${waiting?'SALA ABERTA':'PARTIDA ENCERRADA'}</div></header>
     <main class="lobby-content"><div class="lobby-heading"><div><p class="lobby-host">ANFITRIÃO · ${esc(hostName)}</p><h1>${roomData.status==='finished'?'Resultado da partida':'Escolha seu time'}</h1>${waiting ? '' : finalScoreMarkup()}</div><div class="lobby-match-meta"><div><small>FORMATO</small><strong>${cap} × ${cap}</strong></div><div class="lobby-duration-meta"><small>DURAÇÃO</small>${ticMode?' <strong>Três em linha</strong>':penaltyMode?' <strong>5 cobranças</strong>':host&&waiting?`<select class="duration-select" id="roomDuration" aria-label="Duração da partida">${durationOptions.map(seconds=>`<option value="${seconds}" ${duration===seconds?'selected':''}>${seconds/60} min</option>`).join('')}</select>`:`<strong>${Math.ceil(duration/60)} min</strong>`}</div></div></div>
       ${!duelMode && waiting ? matchOptions(host) : ''}
@@ -1225,9 +1347,12 @@ function showRoom(){
     const options = root.querySelector('.room-match-options');
     const config = roomData.config;
     if (options && config) {
-      options.innerHTML = `<span>${esc(soloFormats[config.format])} · ${esc(ballModels[config.ballModel])} ·
-        ${config.kingCourt ? 'Rei da Quadra' : config.series === 'bestOfThree' ? 'Melhor de 3' : 'Jogo único'}${config.fillWithBots ? ' · Vagas com IA' : ''}</span>`
-        + (host ? '<label>Cara ou coroa<select id="coinPick"><option>Cara</option><option>Coroa</option></select></label>' : '');
+      const model = Object.hasOwn(ballModels, config.ballModel) ? config.ballModel : 'classic';
+      options.innerHTML = `<label><span>Bola</span><span class="ball-preview" data-ball-model="${model}" aria-hidden="true"></span><strong>${ballModels[model]}</strong></label>
+        <label><span>Cara ou coroa</span>${coinImage(roomData.coinPick || 'Cara')}
+        ${host ? '<select id="coinPick"><option>Cara</option><option>Coroa</option></select>' : `<strong>${roomData.coinPick === 'Coroa' ? 'Coroa' : 'Cara'}</strong>`}</label>
+        <small>${config.kingCourt ? 'Rei da Quadra' : config.series === 'bestOfThree' ? 'Melhor de 3' : 'Jogo único'}${config.fillWithBots ? ' · Vagas com IA' : ''}</small>`;
+      root.querySelector('.lobby-match-meta strong').textContent += ` · ${soloFormats[config.format] || 'Normal'}`;
       const coinSelect = options.querySelector('#coinPick');
       if (coinSelect) coinSelect.value = roomData.coinPick || 'Cara';
       const duration = root.querySelector('.lobby-duration-meta');
@@ -1262,12 +1387,14 @@ function showRoom(){
       edit.textContent = 'Editar partida';
       edit.onclick = () => openFootballRoomSettings(true);
       if (!roomData.courtRound) options.append(edit);
+    }
+    if (host) {
       const invitePlayers = document.createElement('button');
       invitePlayers.type = 'button';
-      invitePlayers.className = 'secondary';
+      invitePlayers.className = ready || config?.fillWithBots ? 'secondary' : 'primary';
       invitePlayers.textContent = 'Convidar jogadores';
       invitePlayers.onclick = () => openSocialDialog(true);
-      options.append(invitePlayers);
+      root.querySelector('.lobby-footer').insertBefore(invitePlayers, root.querySelector('#start'));
     }
     if (host && options && isPrivateRoomId(roomId)) {
       const invite = document.createElement('button');
@@ -1290,14 +1417,31 @@ function showRoom(){
       const start = root.querySelector('#start');
       if (start) start.disabled = false;
     }
-    if (isPrivateRoomId(roomId)) root.querySelector('.lobby-live').textContent = 'SALA PRIVADA';
+    if (isPrivateRoomId(roomId)) root.querySelector('.lobby-live').innerHTML = '<i></i>Sala privada';
+    const content = root.querySelector('.lobby-content');
+    const teams = document.createElement('div');
+    teams.className = 'lobby-lineups';
+    teams.append(content.querySelector('.battle-grid'), content.querySelector('.lobby-spectators'));
+    const sidebar = document.createElement('aside');
+    sidebar.className = 'lobby-rule-panel';
+    sidebar.innerHTML = '<h2>Partida</h2>';
+    sidebar.append(content.querySelector('.lobby-match-meta'));
+    if (options) sidebar.append(options);
+    content.replaceChildren(teams, sidebar);
+    const readyCopy = root.querySelector('.lobby-ready-copy strong');
+    readyCopy.textContent = ready ? 'Os dois times estão em campo'
+      : host && config?.fillWithBots ? 'As vagas podem ser preenchidas com IA'
+        : !blue.length && !red.length ? 'Aguardando jogadores nos dois times'
+          : `Aguardando 1 jogador no ${blue.length ? 'vermelho' : 'azul'}`;
   }
   if (!duelMode) {
     const status = root.querySelector('.lobby-live');
     const tools = document.createElement('div');
     tools.className = 'lobby-control-tools';
     status.replaceWith(tools);
-    tools.append(status, makeControlSettingsButton('lobbyControlSettings'));
+    const controls = makeControlSettingsButton('lobbyControlSettings');
+    if (compactLobby) controls.insertAdjacentHTML('beforeend', '<span>Controles</span>');
+    tools.append(status, controls);
   }
   if (tournamentMatch) {
     document.querySelector('#back span').textContent = 'Chave';
@@ -1491,7 +1635,7 @@ async function startMatch(pick) {
         startedAt: previous?.startedAt ?? kickoffAt, incomplete,
       } } : {}),
       state: {
-        positions: kickoff(lineups, fieldMode(current.config?.field?.size ?? current.teamSize)),
+        positions: kickoff(lineups, fieldMode(current.config?.field?.size ?? current.teamSize), kickoffTeam),
         ball: { x: 0, y: 0, vx: 0, vy: 0 },
         score: [0, 0], coinFace, countdown: 3, kickoffTeam, kickoffTime: 7, clock: current.duration,
         tracksPlayerGoals: true,
@@ -1721,7 +1865,7 @@ function tick(t) {
         state.goalSide = null;
         liveActions.clear();
         const previous = state.positions;
-        state.positions = kickoff(players, mode);
+        state.positions = kickoff(players, mode, state.kickoffTeam);
         for (const [uid, player] of Object.entries(state.positions)) {
           player.powerCooldown = previous[uid]?.powerCooldown || 0;
         }
@@ -2058,7 +2202,7 @@ function placeEntity(element, position, bounds, radius) {
   element.style.left = (0.5 + position.x / bounds.width) * 100 + '%';
   element.style.top = (0.5 + position.y / bounds.height) * 100 + '%';
   element.style.width = radius * 200 / bounds.width + '%';
-  element.style.height = 'auto';
+  element.style.height = radius * 200 / bounds.height + '%';
 }
 function renderActorAppearance(el,p,shieldSignature){el.replaceChildren();const avatar=avatarImageUrl(p),hasCrest=hasSelectedShield(p);el._avatarSrc=avatar;if(avatar){const img=document.createElement('img');img.className='actor-avatar-image';img.src=avatar;img.alt=`Avatar de ${p.name||'jogador'}`;el.append(img);if(hasCrest){const crest=document.createElement('span');crest.className='actor-crest';crest.innerHTML=shieldMarkup(p,'actor-crest-art');el.append(crest)}}else if(hasCrest)el.innerHTML=shieldMarkup(p,'actor-crest-art');else el.textContent=(p.name||'J').trim().slice(0,1).toUpperCase();const label=document.createElement('small');label.textContent=(p.name||'Jogador').slice(0,14);el.append(label);el._name=p.name;el._team=p.team;el._shieldSignature=shieldSignature;el._avatarSvg=p.avatarSvg}
 async function deleteHostedRoom(id){
@@ -2273,9 +2417,14 @@ const reactionToggle = document.querySelector('#reactionToggle');
 const reactionMenu = document.querySelector('#reactionMenu');
 reactionToggle.onclick = () => {
   reactionMenu.hidden = !reactionMenu.hidden;
+  if (!reactionMenu.hidden) chatPanel.open = false;
   reactionToggle.setAttribute('aria-expanded', String(!reactionMenu.hidden));
   reactionMute.toggle.checked = matchCommsMuted('reaction');
 };
+const reactionHeading = document.createElement('strong');
+reactionHeading.className = 'match-reaction-heading';
+reactionHeading.textContent = 'Reações';
+reactionMenu.append(reactionHeading);
 for (const emoji of reactions) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -2489,6 +2638,8 @@ function showChat(uid, text) {
   const message = chatMessage(text);
   if (!player || !message || (uid !== me.uid && matchCommsMuted('chat'))) return;
   const row = document.createElement('li');
+  row.classList.toggle('chat-own-message', uid === me.uid);
+  if (!player.spectator && ['blue', 'red'].includes(player.team)) row.dataset.team = player.team;
   const author = document.createElement('div');
   author.className = 'chat-author';
   const name = document.createElement('strong');
@@ -2554,11 +2705,31 @@ chatForm.onsubmit = event => {
 };
 chatPanel.addEventListener('toggle', () => {
   if (chatPanel.open) {
+    reactionMenu.hidden = true;
+    reactionToggle.setAttribute('aria-expanded', 'false');
     chatMute.toggle.checked = matchCommsMuted('chat');
     chatPanel.classList.remove('has-unread');
     chatMessages.scrollTop = chatMessages.scrollHeight;
   }
 });
+const closeMatchChat = () => {
+  chatPanel.open = false;
+  chatPanel.querySelector('summary').focus();
+};
+document.querySelector('#chatClose').onclick = closeMatchChat;
+for (const panel of [chatPanel, reactionMenu]) {
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (panel === chatPanel) closeMatchChat();
+    else {
+      reactionMenu.hidden = true;
+      reactionToggle.setAttribute('aria-expanded', 'false');
+      reactionToggle.focus();
+    }
+  });
+}
 for (const text of ['Boa!', 'Toca!', 'Minha!', 'Volta!', 'Que defesa!', 'Foi mal!', 'Boa partida!']) {
   const button = document.createElement('button');
   button.type = 'button';

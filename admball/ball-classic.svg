@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="leather" cx=".35" cy=".26" r=".75">
+      <stop stop-color="#fff"/>
+      <stop offset=".65" stop-color="#f0f0e9"/>
+      <stop offset="1" stop-color="#9ba7ad"/>
+    </radialGradient>
+    <clipPath id="edge"><circle cx="32" cy="32" r="30"/></clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#leather)"/>
+  <g clip-path="url(#edge)">
+    <path d="M32 19V7M44 28l12-4M40 42l8 12M24 42l-8 12M20 28 8 24"
+      fill="none" stroke="#768088" stroke-width="1"/>
+    <path d="M32 19 44 28 40 42H24L20 28Z M19 1 25 8 39 8 45 1 32-5Z
+      M4 10 14 15 12 25 2 31-5 22Z M60 10 50 15 52 25 62 31 69 22Z
+      M2 42 13 47 18 58 9 64-2 55Z M62 42 51 47 46 58 55 64 66 55Z"
+      fill="#151b22"/>
+  </g>
+</svg>

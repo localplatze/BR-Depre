@@ -1,4 +1,4 @@
-import { canKick } from './physics.js';
+import { canKick, PHYSICS } from './physics.js';
 import { MATCH_FORMATS } from './match-contract.js';
 
 const BOT_LEVELS = {
@@ -47,28 +47,41 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
       if (previous && now - previous.time < skill.delay) continue;
       const body = positions[player.uid];
       const chasing = closest === player && (!state.kickoffTeam || state.kickoffTeam === team);
+      const defendingKickoff = Boolean(state.kickoffTeam && state.kickoffTeam !== team);
       const goalX = direction * field.width / 2;
-      const aim = Math.atan2(-ball.y, goalX - ball.x);
-      const behindX = ball.x - Math.cos(aim) * 27;
-      const behindY = ball.y - Math.sin(aim) * 27;
+      const lead = level === 'hard' ? .48 : .3;
+      const targetBallX = Math.max(-field.width / 2, Math.min(field.width / 2, ball.x + ball.vx * lead));
+      const targetBallY = Math.max(-field.height / 2, Math.min(field.height / 2, ball.y + ball.vy * lead));
+      const aim = Math.atan2(-targetBallY, goalX - targetBallX);
+      const behindX = targetBallX - Math.cos(aim) * 27;
+      const behindY = targetBallY - Math.sin(aim) * 27;
       const wrongSide = (body.x - ball.x) * direction > 4;
       const lane = (player.slot - (config.teamSize - 1) / 2) * field.height / config.teamSize;
-      const targetX = chasing ? behindX : ball.x * .42 - direction * field.width * .21;
+      const guardX = -direction * (field.circle + PHYSICS.playerRadius + 8);
+      const targetX = chasing ? behindX
+        : defendingKickoff && closest === player ? guardX
+          : ball.x * .42 - direction * field.width * .21;
       const targetY = chasing
-        ? behindY + (wrongSide ? (body.y < ball.y ? -44 : 44) : 0)
-        : lane + ball.y * .22;
+        ? behindY + (wrongSide ? (body.y < targetBallY ? -36 : 36) : 0)
+        : defendingKickoff && closest === player ? 0 : lane + ball.y * .22;
       const error = (Math.random() - .5) * skill.error;
       const dx = targetX - body.x;
       const dy = targetY - body.y + error;
       const scale = skill.speed / Math.max(24, Math.hypot(dx, dy));
-      inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint: skill.sprint && chasing && distance(player) > 100, time: now });
+      const sprintThreshold = level === 'hard' ? 58 : 82;
+      const sprint = skill.sprint && chasing && distance(player) > sprintThreshold && (body.stamina ?? 100) > 20;
+      inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint, time: now });
 
       if (chasing && canKick(state, player.uid, 'shot')) {
         const shot = Math.atan2(ball.y - body.y, ball.x - body.x);
         const angle = Math.atan2(Math.sin(shot - aim), Math.cos(shot - aim));
         if (Math.abs(angle) < (level === 'easy' ? .35 : .53)) {
-          const power = level === 'hard' && Math.abs(goalX - ball.x) < field.width * .55;
-          queueAction(player.uid, power && canKick(state, player.uid, 'power') ? 'power' : 'shot');
+          const goalDistance = Math.abs(goalX - ball.x);
+          const powerRange = level === 'hard' ? field.width * .68 : field.width * .48;
+          const powerAlignment = level === 'hard' ? .5 : .36;
+          const choosePower = level !== 'easy' && goalDistance < powerRange
+            && Math.abs(angle) < powerAlignment && canKick(state, player.uid, 'power');
+          queueAction(player.uid, choosePower ? 'power' : 'shot');
         }
       }
     }
