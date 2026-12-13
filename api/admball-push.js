@@ -61,11 +61,28 @@ export default async function handler(req, res) {
     const devices = (await tokens.orderByChild('uid').equalTo(to).limitToFirst(20).once('value')).val();
     if (!devices) return skipped('no_device');
     stage = 'invite_claim';
+    let claimReason = 'invite_unavailable';
     const claimed = await inviteRef.transaction(current => {
-      if (!current || current.expiresAt !== invite.expiresAt || current.expiresAt <= Date.now() || current.pushClaimed) return;
+      // An empty local cache can be passed in before the server checks the transaction.
+      if (current === null) {
+        claimReason = 'invite_unavailable';
+        return null;
+      }
+      if (current.roomId !== invite.roomId || current.expiresAt !== invite.expiresAt) {
+        claimReason = 'invite_changed';
+        return;
+      }
+      if (current.expiresAt <= Date.now()) {
+        claimReason = 'invite_expired';
+        return;
+      }
+      if (current.pushClaimed) {
+        claimReason = 'invite_already_claimed';
+        return;
+      }
       return { ...current, pushClaimed: true };
-    });
-    if (!claimed.committed) return skipped('invite_changed_or_claimed');
+    }, undefined, false);
+    if (!claimed.committed || claimed.snapshot.val()?.pushClaimed !== true) return skipped(claimReason);
 
     const entries = Object.entries(devices);
     stage = 'expo_send';
