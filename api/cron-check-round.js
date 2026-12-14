@@ -1,6 +1,6 @@
 import { db } from './_shared.js';
 import { syncActive2027Scores } from './_sync-live-scores-2027.js';
-import { acknowledgeMatchNotifications, sendBirthdayNotifications, sendMatchNotifications } from './_push-notifications.js';
+import { acknowledgeMatchNotifications, runRoundBettingNotifications, sendBirthdayNotifications, sendMatchNotifications } from './_push-notifications.js';
 
 export const config = {
   maxDuration: 30
@@ -53,9 +53,23 @@ export default async function handler(req, res) {
   }
 
   const dryRun = req.query.dryRun === '1';
+  const roundBettingOnly = req.query.roundBettingOnly === '1';
   let liveScoreSync = null;
   let birthdayPush = null;
+  let roundBettingPush = null;
   const errors = [];
+
+  try {
+    roundBettingPush = await runRoundBettingNotifications({ dryRun });
+  } catch (error) {
+    console.error('[cron-check-round] Falha ao notificar prazos da rodada:', error);
+    errors.push('Falha ao notificar prazos da rodada.');
+  }
+
+  if (roundBettingOnly) {
+    const success = errors.length === 0;
+    return res.status(success ? 200 : 500).json({ success, dryRun, roundBettingPush, errors });
+  }
 
   try {
     liveScoreSync = await syncActive2027Scores({ dryRun });
@@ -77,7 +91,7 @@ export default async function handler(req, res) {
   }
 
   const success = errors.length === 0;
-  return res.status(success ? 200 : 500).json({ success, dryRun, liveScoreSync, birthdayPush, errors });
+  return res.status(success ? 200 : 500).json({ success, dryRun, liveScoreSync, birthdayPush, roundBettingPush, errors });
 }
 
 function isManausTenAm() {

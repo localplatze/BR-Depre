@@ -1,9 +1,9 @@
-import { db } from './_shared.js';
+import { db, getManausTimestamp } from './_shared.js';
 
 const DEVICE_PATH = 'admball/pushDevices';
 const EXPO_URL = 'https://exp.host/--/api/v2/push/send';
 
-export async function sendUserNotifications({ recipients, title, category, data = {}, channelId = 'default' }) {
+export async function sendUserNotifications({ recipients, title, category, data = {}, channelId = 'default', inboxKey }) {
   const devices = (await db.ref(DEVICE_PATH).once('value')).val() || {};
   const byUid = new Map();
   Object.entries(devices).forEach(([key, device]) => {
@@ -22,15 +22,16 @@ export async function sendUserNotifications({ recipients, title, category, data 
     const user = users[uid] || {};
     if (user.notificationPreferences?.[category] === false) return;
     const userDevices = byUid.get(uid) || [];
-    if (!userDevices.length) return;
+    if (!userDevices.length && !inboxKey) return;
     const body = String(recipient.body || '').trim();
     if (!body) return;
-    const id = db.ref(`users/${uid}/notifications/2027`).push().key;
-    updates[`users/${uid}/notifications/2027/${id}`] = { title, body, category, sentAt: now, read: false, ...data };
+    const id = inboxKey || db.ref(`users/${uid}/notifications/2027`).push().key;
+    if (!inboxKey || !user.notifications?.[2027]?.[id]) {
+      updates[`users/${uid}/notifications/2027/${id}`] = { title, body, category, sentAt: now, read: false, ...data };
+    }
     userDevices.forEach(({ token }) => messages.push({ to: token, title, body, sound: 'default', priority: 'high', channelId, data: { type: category, ...data } }));
   });
-  if (!messages.length) return { sent: 0 };
-  await db.ref().update(updates);
+  if (Object.keys(updates).length) await db.ref().update(updates);
   let accepted = 0;
   for (let index = 0; index < messages.length; index += 100) {
     const batch = messages.slice(index, index + 100);
@@ -51,6 +52,71 @@ export async function sendUserNotifications({ recipients, title, category, data 
     }
   }
   return { sent: accepted };
+}
+
+const ROUND_JOB_PATH = 'pushNotificationJobs/roundBetting/2027';
+const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+
+export function getRoundBettingNotices(rounds, jobs, now) {
+  return Object.entries(rounds).flatMap(([roundKey, round]) => {
+    if (Number(round?.status) !== 1) return [];
+    const deadlines = Object.values(round.matches || {}).flatMap((match) => {
+      if (!match || match.finalResult || ['LIVE', 'HT', 'FT'].includes(match.liveStatus)) return [];
+      const time = getManausTimestamp(match.timestamp) || getManausTimestamp(round.finishTimestamp);
+      return time > now ? [time] : [];
+    });
+    if (!deadlines.length) return [];
+    const deadlineAt = Math.min(...deadlines);
+    const events = ['round_open'];
+    if (deadlineAt - now <= THREE_HOURS_MS) events.push('round_deadline');
+    return events.filter((event) => jobs[roundKey]?.[event]?.status !== 'sent')
+      .map((event) => ({ roundKey, roundNumber: round.roundNumber || round.seqNumber || null, event, deadlineAt }));
+  });
+}
+
+export async function runRoundBettingNotifications({ dryRun = false } = {}) {
+  const [rounds, jobs] = await Promise.all([
+    db.ref('seasons/2027/rounds').once('value'),
+    db.ref(ROUND_JOB_PATH).once('value'),
+  ]);
+  const notices = getRoundBettingNotices(rounds.val() || {}, jobs.val() || {}, Date.now());
+  if (dryRun || !notices.length) return { pending: notices, sent: [] };
+
+  const users = (await db.ref('users').once('value')).val() || {};
+  const sent = [];
+  for (const notice of notices) {
+    const { roundKey, roundNumber, event, deadlineAt } = notice;
+    const job = db.ref(`${ROUND_JOB_PATH}/${roundKey}/${event}`);
+    const now = Date.now();
+    if (now >= deadlineAt) continue;
+    const claim = await job.transaction((current) =>
+      current?.status === 'sent' || (current?.status === 'sending' && now - current.claimedAt < 5 * 60 * 1000)
+        ? undefined : { status: 'sending', claimedAt: now }, undefined, false);
+    if (!claim.committed) continue;
+    try {
+      const opening = event === 'round_open';
+      const label = roundNumber ? `Rodada ${roundNumber}` : 'Rodada de palpites';
+      const deadline = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Manaus', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+      }).format(deadlineAt);
+      const body = opening
+        ? `${label} aberta! Envie seus palpites pelo app.`
+        : `${label}: o próximo prazo de palpites termina em ${deadline} (horário de Manaus). Confira seus palpites no app.`;
+      const result = await sendUserNotifications({
+        recipients: Object.keys(users).map((uid) => ({ uid, body })),
+        title: opening ? 'Nova rodada aberta' : 'Palpites encerram em breve',
+        category: 'deadline',
+        data: { event, roundKey, deadlineAt },
+        inboxKey: `${event}_${roundKey}`,
+      });
+      await job.set({ status: 'sent', completedAt: Date.now(), deadlineAt, ...result });
+      sent.push({ ...notice, devices: result.sent });
+    } catch (error) {
+      await job.set({ status: 'failed', failedAt: Date.now(), deadlineAt });
+      throw error;
+    }
+  }
+  return { pending: notices, sent };
 }
 
 export async function sendBirthdayNotifications(dateKey) {
