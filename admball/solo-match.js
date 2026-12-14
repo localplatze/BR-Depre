@@ -1,4 +1,4 @@
-import { canKick, PHYSICS } from './physics.js';
+import { actionDirection, canKick, kickVelocity, PHYSICS } from './physics.js';
 import { MATCH_FORMATS } from './match-contract.js';
 
 const BOT_LEVELS = {
@@ -8,6 +8,104 @@ const BOT_LEVELS = {
 };
 
 const clamp = (value, limit) => Math.max(-limit, Math.min(value, limit));
+
+function lateralPath(y, slope, distance, wall) {
+  const edge = Math.sign(slope) * wall;
+  const bounce = slope ? (edge - y) / slope : Infinity;
+  return distance <= bounce ? { y: y + slope * distance, bounced: false }
+    : { y: edge - slope * PHYSICS.ballBounce * (distance - bounce), bounced: true };
+}
+
+function shotPath(ball, vector, goalX, field, guarding = false) {
+  if (!vector.x || Math.sign(goalX) !== Math.sign(vector.x)) return null;
+  const distance = (goalX - ball.x) * Math.sign(vector.x) + PHYSICS.ballRadius;
+  const maxTravel = Math.abs(vector.x) * PHYSICS.ballDrag / (1 - PHYSICS.ballDrag);
+  if (distance <= 0 || distance >= maxTravel) return null;
+  const slope = vector.y / Math.abs(vector.x);
+  const wall = field.height / 2 - PHYSICS.ballRadius;
+  const goal = lateralPath(ball.y, slope, distance, wall);
+  const entry = lateralPath(ball.y, slope, Math.max(0, distance - 2 * PHYSICS.ballRadius), wall);
+  const opening = field.goal / 2 - PHYSICS.ballRadius + (guarding ? PHYSICS.postRadius : -PHYSICS.postRadius);
+  if (Math.max(Math.abs(goal.y), Math.abs(entry.y)) >= opening) return null;
+  return {
+    bounced: goal.bounced,
+    distance,
+    pointAt: travel => lateralPath(ball.y, slope, travel, wall),
+    framesAt: travel => Math.log1p(-travel / maxTravel) / Math.log(PHYSICS.ballDrag),
+    sign: Math.sign(vector.x),
+  };
+}
+
+function findThreat(ball, opponents, positions, defendingKickoff, goalX, field) {
+  if (!defendingKickoff) return shotPath(ball, { x: ball.vx, y: ball.vy }, goalX, field, true);
+  for (const opponent of opponents) {
+    const body = positions[opponent.uid];
+    if (Math.hypot(ball.x - body.x, ball.y - body.y) > PHYSICS.reach + 16) continue;
+    const aim = actionDirection(body, ball, {}, 'shot');
+    const path = aim && shotPath(ball, kickVelocity(ball, aim, 'shot'), goalX, field);
+    if (path?.bounced) return path;
+  }
+  return null;
+}
+
+function interceptPoint(ball, path, body, field, kickoff, sprintFrames) {
+  const ownGoal = path.sign * field.width / 2;
+  const limit = path.distance - 62;
+  for (let travel = 24; travel < limit; travel += 20) {
+    const x = ball.x + path.sign * travel;
+    const { y } = path.pointAt(travel);
+    if (kickoff && (x * path.sign < PHYSICS.playerRadius || Math.hypot(x, y) < field.circle + PHYSICS.playerRadius)) continue;
+    const frames = Math.max(0, path.framesAt(travel) - 18);
+    const speed = PHYSICS.acceleration / (1 - PHYSICS.playerDrag);
+    const boost = Math.min(frames, sprintFrames) * speed * (PHYSICS.sprintFactor - 1);
+    if (Math.hypot(x - body.x, y - body.y) <= frames * speed + boost) return { x, y };
+  }
+  if (limit > 0) return { x: ownGoal - path.sign * 52, y: path.pointAt(limit).y };
+  return { x: ownGoal - path.sign * 15, y: path.pointAt(0).y };
+}
+
+function channelBlocked(ball, targetX, targetY, opponents, positions) {
+  const dx = targetX - ball.x, dy = targetY - ball.y;
+  const lengthSquared = dx * dx + dy * dy;
+  return opponents.some(({ uid }) => {
+    const x = positions[uid].x - ball.x, y = positions[uid].y - ball.y;
+    const fraction = (x * dx + y * dy) / lengthSquared;
+    return fraction > .05 && fraction < 1 && Math.hypot(x - dx * fraction, y - dy * fraction) < PHYSICS.reach;
+  });
+}
+
+function bankApproach(ball, body, goalX, field, opponents, positions, kickoff) {
+  const wall = field.height / 2 - PHYSICS.ballRadius;
+  const dx = goalX - ball.x;
+  if (Math.abs(dx) < field.width * .23 || !channelBlocked(ball, goalX, 0, opponents, positions)) return null;
+  const speed = kickoff || body.powerCooldown > 0 ? PHYSICS.shot : PHYSICS.power;
+  const legs = [-wall, wall].map(edge => {
+    const dy = edge - ball.y + edge / PHYSICS.ballBounce;
+    const x = ball.x + dx * (edge - ball.y) / dy;
+    const angle = Math.atan2(dy, dx);
+    const behindX = ball.x - Math.cos(angle) * 29;
+    const behindY = ball.y - Math.sin(angle) * 29;
+    const path = shotPath(ball, { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed }, goalX, field);
+    if (!path?.bounced || Math.abs(behindY) > field.height / 2 - PHYSICS.playerRadius ||
+        channelBlocked(ball, x, edge, opponents, positions) ||
+        channelBlocked({ x, y: edge }, goalX, 0, opponents, positions)) return null;
+    return { angle, distance: Math.hypot(body.x - behindX, body.y - behindY) };
+  }).filter(Boolean).sort((a, b) => a.distance - b.distance);
+  return legs[0]?.angle ?? null;
+}
+
+function bankShot(ball, aim, goalX, field, opponents, positions, powerAvailable) {
+  for (const kind of powerAvailable ? ['power', 'shot'] : ['shot']) {
+    const vector = kickVelocity(ball, aim, kind);
+    const path = shotPath(ball, vector, goalX, field);
+    if (!path?.bounced) continue;
+    const edge = Math.sign(vector.y) * (field.height / 2 - PHYSICS.ballRadius);
+    const x = ball.x + vector.x * (edge - ball.y) / vector.y;
+    if (!channelBlocked(ball, x, edge, opponents, positions) &&
+        !channelBlocked({ x, y: edge }, goalX, path.pointAt(path.distance).y, opponents, positions)) return kind;
+  }
+  return null;
+}
 
 export function soloRoster(player, config) {
   const players = { [player.uid]: { ...player, team: 'blue', spectator: false } };
@@ -52,7 +150,9 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
     // Velocities are in units per physics frame. Predict a short, reachable interception.
     const lead = skill.lead * PHYSICS.hz;
     const ballX = clamp(ball.x + ball.vx * lead, halfX - PHYSICS.ballRadius);
-    const ballY = clamp(ball.y + ball.vy * lead, halfY - PHYSICS.ballRadius);
+    const wall = halfY - PHYSICS.ballRadius;
+    const ballY = level === 'easy' ? clamp(ball.y + ball.vy * lead, wall)
+      : lateralPath(ball.y, ball.vy, lead, wall).y;
     const distanceTo = (player, x, y) => Math.hypot(positions[player.uid].x - x, positions[player.uid].y - y);
     const chaseCost = player => distanceTo(player, ballX, ballY)
       + (kickoffTeam ? 0 : Math.max(0, (positions[player.uid].x - ballX) * direction) * .4);
@@ -63,19 +163,33 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
     const cover = support.reduce((best, player) =>
       !best || distanceTo(player, -goalX, 0) < distanceTo(best, -goalX, 0) ? player : best, null);
     const outlets = support.filter(player => player !== cover);
+    const threat = level !== 'easy' && (!kickoffTeam || defendingKickoff)
+      ? findThreat(ball, opponents, positions, defendingKickoff, -goalX, field) : null;
+    const interceptor = threat && players.filter(player => player.bot).reduce((best, player) =>
+      !best || distanceTo(player, -goalX, 0) < distanceTo(best, -goalX, 0) ? player : best, null);
 
     for (const player of players) {
       if (!player.bot) continue;
       const previous = inputs.get(player.uid);
       const chasing = player === chaser && !defendingKickoff;
+      const intercepting = player === interceptor;
       if (previous && previous.chasing === chasing && previous.kickoffTeam === kickoffTeam
+          && previous.intercepting === intercepting
           && now - previous.time < skill.delay && (!previous.sprint || now < previous.sprintUntil)) continue;
       const body = positions[player.uid];
-      const approach = Math.atan2(-ballY, goalX - ballX);
+      const saveBurst = level === 'hard' ? 1100 : 850;
+      const bank = level === 'hard' && chasing && !intercepting && !defending
+        ? bankApproach({ x: ballX, y: ballY }, body, goalX, field, opponents, positions, kickoffTeam) : null;
+      const approach = bank ?? Math.atan2(-ballY, goalX - ballX);
       const chaseDistance = distanceTo(player, ballX, ballY);
       const goingAround = (body.x - ballX) * direction > 4 && chaseDistance < 85;
       let targetX, targetY;
-      if (chasing) {
+      if (intercepting) {
+        const budget = (body.stamina ?? 100) > skill.reserve
+          ? (previous?.sprintUntil > now ? previous.sprintUntil - now : now >= (previous?.sprintReady ?? 0) ? saveBurst : 0)
+          : 0;
+        ({ x: targetX, y: targetY } = interceptPoint(ball, threat, body, field, defendingKickoff, budget * PHYSICS.hz / 1000));
+      } else if (chasing) {
         targetX = ballX - Math.cos(approach) * 29;
         targetY = ballY - Math.sin(approach) * 29;
         if (goingAround) targetY += body.y < ballY ? -40 : 40;
@@ -103,33 +217,41 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
       const clearChance = ballX * direction > halfX * .30 && Math.abs(ballY) < halfY * .72
         && (ballX - body.x) * direction > 0 && ball.vx * direction >= -1
         && opponentDistance > chaseDistance + 45;
-      const urgent = chasing ? contested || recovering || clearChance
-        : player === cover && recovering;
+      const urgent = intercepting || (chasing ? contested || recovering || clearChance
+        : player === cover && recovering);
       let sprintUntil = previous?.sprintUntil ?? 0;
       let sprintReady = previous?.sprintReady ?? 0;
-      const canSprint = skill.burst && !kickoffTeam && distance > 54 && (body.stamina ?? 100) > skill.reserve;
+      const canSprint = skill.burst && (!kickoffTeam || intercepting) && distance > 54 && (body.stamina ?? 100) > skill.reserve;
       if (canSprint && urgent && now >= sprintReady) {
-        sprintUntil = now + skill.burst;
+        sprintUntil = now + (intercepting ? saveBurst : skill.burst);
         sprintReady = sprintUntil + skill.recovery;
       }
       const sprint = Boolean(canSprint && urgent && now < sprintUntil);
-      inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint, sprintUntil, sprintReady, time: now, chasing, kickoffTeam });
+      inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint, sprintUntil, sprintReady, time: now, chasing, kickoffTeam, intercepting });
 
-      if (chasing && canKick(state, player.uid, 'shot')) {
+      if ((chasing || intercepting) && canKick(state, player.uid, 'shot')) {
+        const shotDirection = actionDirection(body, ball, {}, 'shot');
+        const powerAvailable = canKick(state, player.uid, 'power');
+        const reboundShot = level !== 'easy' && !defending && !intercepting && shotDirection
+          ? bankShot(ball, shotDirection, goalX, field, opponents, positions, powerAvailable) : null;
+        if (reboundShot) {
+          queueAction(player.uid, reboundShot);
+          continue;
+        }
         const shotX = ball.x - body.x;
         const shotY = ball.y - body.y;
         const aim = Math.atan2(-ball.y, goalX - ball.x);
         const offset = Math.atan2(shotY, shotX) - aim;
         const angle = Math.abs(Math.atan2(Math.sin(offset), Math.cos(offset)));
         const aligned = angle < (level === 'easy' ? .26 : .33);
-        const clearing = defending && opponentDistance < 95 && shotX * direction > Math.abs(shotY);
+        const clearing = intercepting || (defending && opponentDistance < 95 && shotX * direction > Math.abs(shotY));
         if (shotX * direction > 0 && (aligned || clearing)) {
           const goalDistance = Math.hypot(goalX - ball.x, ball.y);
           const onTarget = Math.abs(ball.y + shotY * (goalX - ball.x) / shotX) < field.goal / 2 - PHYSICS.ballRadius;
           const powerRange = field.width * (level === 'hard' ? .90 : level === 'medium' ? .74 : .48);
           const choosePower = (onTarget || (level === 'hard' && aligned && goalDistance < field.width * .55))
             && goalDistance < powerRange && (goalDistance > field.width * .11 || opponentDistance < 85)
-            && canKick(state, player.uid, 'power');
+            && powerAvailable;
           queueAction(player.uid, choosePower ? 'power' : 'shot');
         }
       }

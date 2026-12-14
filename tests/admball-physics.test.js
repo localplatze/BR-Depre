@@ -125,6 +125,56 @@ test('IA difícil arranca em chance clara e em recuperação mesmo longe do adve
   assert.equal(assess(), true);
 });
 
+function bankKickoff(side = 1) {
+  const bounceY = mode.height / 2 - PHYSICS.ballRadius;
+  const slope = side * (bounceY + bounceY / PHYSICS.ballBounce) / (mode.width / 2 + PHYSICS.ballRadius);
+  const state = match();
+  state.ball = {x: 0, y: 0, vx: 0, vy: 0};
+  state.positions.player = {team: 'blue', x: -22, y: -22 * slope, vx: 0, vy: 0, stamina: 100, recharge: 0};
+  state.kickoffTeam = 'blue';
+  return state;
+}
+
+test('IA difícil consegue marcar de tabela no tiro de saída com chute normal', () => {
+  for (const side of [-1, 1]) {
+    const state = bankKickoff(side);
+    const players = {player: {uid: 'player', team: 'blue', bot: true}};
+    const actions = new Map();
+    driveSoloPlayers({state, players, config: {kind: 'solo', difficulty: 'hard'}}, mode, new Map(),
+      (uid, kind) => actions.set(uid, {kind, frames: 1}), 0);
+    assert.equal(actions.get('player')?.kind, 'shot');
+    let bounced = false;
+    for (let frame = 0; frame < 165 && !state.goalSide; frame++) {
+      stepMatch(state, mode, new Map(), actions, () => {});
+      bounced ||= state.ball.vy * side < 0;
+    }
+    assert.equal(bounced, true);
+    assert.equal(state.goalSide, 1);
+  }
+});
+
+test('IA difícil lê o ângulo na saída e fecha o caminho de um chute de tabela', () => {
+  for (const side of [-1, 1]) {
+    const state = bankKickoff(side);
+    state.positions.red = {team: 'red', x: 106, y: 0, vx: 0, vy: 0, stamina: 100, recharge: 0};
+    const players = {player: {uid: 'player', team: 'blue'}, red: {uid: 'red', team: 'red', bot: true}};
+    const match = {state, players, config: {kind: 'solo', difficulty: 'hard'}};
+    const inputs = new Map();
+    const actions = new Map([['player', {kind: 'shot', frames: 1}]]);
+    const queue = (uid, kind) => actions.set(uid, {kind, frames: 1});
+    driveSoloPlayers(match, mode, inputs, queue, 0);
+    assert.equal(inputs.get('red').intercepting, true);
+    assert.equal(Math.sign(inputs.get('red').y), side);
+    let saved = false;
+    for (let frame = 0; frame < 165 && !state.goalSide; frame++) {
+      driveSoloPlayers(match, mode, inputs, queue, frame * 1000 / PHYSICS.hz);
+      stepMatch(state, mode, inputs, actions, uid => { if (uid === 'red') saved = true; });
+    }
+    assert.equal(saved, true);
+    assert.ok(!state.goalSide || state.goalSide === -1);
+  }
+});
+
 test('jogador entra pela boca dos dois gols, bate no fundo e sai pela boca', () => {
   for (const side of [-1, 1]) {
     const state = match(side * (halfX - 7), 0, side * 3);

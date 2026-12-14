@@ -89,6 +89,14 @@ export function actionDirection(player, ball, input, kind) {
   return length > .0001 ? { x: x / length, y: y / length } : null;
 }
 
+export function kickVelocity(ball, direction, kind) {
+  const forward = ball.vx * direction.x + ball.vy * direction.y;
+  return {
+    x: direction.x * P[kind] + (ball.vx - forward * direction.x) * .18,
+    y: direction.y * P[kind] + (ball.vy - forward * direction.y) * .18,
+  };
+}
+
 function assistBallControl(ball, entries) {
   if (Math.hypot(ball.vx, ball.vy) > P.controlMaxBallSpeed) return;
   let closest = null;
@@ -203,12 +211,9 @@ export function stepMatch(state, mode, inputs, actions, onTouch, onPostHit = () 
     if (action && canKick(state, uid, action.kind)) {
       const direction = actionDirection(body, ball, input, action.kind);
       if (direction) {
-        const power = P[action.kind];
-        const forward = ball.vx * direction.x + ball.vy * direction.y;
-        const sidewaysX = ball.vx - forward * direction.x;
-        const sidewaysY = ball.vy - forward * direction.y;
-        ball.vx = direction.x * power + sidewaysX * .18;
-        ball.vy = direction.y * power + sidewaysY * .18;
+        const velocity = kickVelocity(ball, direction, action.kind);
+        ball.vx = velocity.x;
+        ball.vy = velocity.y;
         ball.controlLock = P.controlReleaseFrames;
         if (action.kind !== 'pass') { body.vx *= .85; body.vy *= .85; }
         if (action.kind === 'power') body.powerCooldown = P.powerRecharge;
