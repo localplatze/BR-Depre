@@ -336,8 +336,56 @@
 .solo-club-settings label > span { display: flex; align-items: center; gap: 6px; }
 .solo-club-settings img { width: 23px; height: 23px; object-fit: contain; }
 .solo-club-settings select { flex: 1; min-width: 0; }
+.solo-club-settings > div { min-width: 0; }
+.solo-draw {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px;
+  font-size: 12px;
+}
 .solo-club-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #b8c9da; font-size: 12px; }
 .solo-club-status:has(span:empty) { display: none; }
+.solo-season { display: grid; gap: 12px; padding: 12px 0 28px; color: #ecf4ff; }
+.solo-season h1, .solo-season h2 { margin: 0; line-height: 1.1; }
+.solo-season h1 { font-size: clamp(24px, 4vw, 36px); }
+.solo-season h2 { font-size: clamp(18px, 3vw, 23px); margin-bottom: 10px; }
+.season-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+#soloSeasonNotice, #soloModeStatus { margin: 0; color: #c0d7ee; }
+#soloSeasonNotice:empty, #soloModeStatus:empty { display: none; }
+#soloSeasonBody { display: grid; gap: 16px; }
+.season-form, .season-next { padding: 14px; border-radius: 12px; border: 1px solid #5b7b9d; background: #112b47; }
+.season-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.season-campaign { display: flex; gap: 10px; align-items: center; }
+.season-campaign-crest { width: 44px; height: 44px; object-fit: contain; }
+.season-next small { display: block; color: #c0d7ee; font-size: 12px; margin-top: 3px; }
+.season-versus, .season-club { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.season-versus { flex-wrap: wrap; }
+.season-club > span { overflow-wrap: anywhere; }
+.season-crest { flex-shrink: 0; width: 20px; height: 20px; object-fit: contain; }
+.season-filters { max-width: 410px; }
+.season-detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 18px; }
+.season-table-scroll { overflow-x: auto; }
+.season-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+.season-table :is(th, td) { border-bottom: 1px solid #577799; padding: 7px 4px; text-align: center; }
+.season-table th:nth-child(2) { width: 100%; text-align: left; }
+.season-table thead { color: #c0d7ee; }
+.season-table .season-user { color: #d6ffa1; background: #263e3a; }
+.season-fixtures { list-style: none; margin: 8px 0 0; padding: 0; }
+.season-fixtures li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid #577799; font-size: 13px; }
+.season-fixtures li > .season-club:nth-child(3) { flex-direction: row-reverse; text-align: right; }
+.season-fixtures li small { grid-column: 1 / -1; color: #c0d7ee; }
+.season-history details { padding: 8px 0; border-bottom: 1px solid #577799; }
+.season-history summary { min-height: 36px; cursor: pointer; font-weight: 750; }
+.season-history dl { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 8px; }
+.season-history dt { font-weight: 800; }
+.season-history dd { margin: 4px 0 0; color: #c0d7ee; }
+@media (max-width: 680px) {
+  .season-detail { grid-template-columns: minmax(0, 1fr); }
+}
 .solo-settings select, .solo-field-dialog select {
   display: block;
   width: 100%;

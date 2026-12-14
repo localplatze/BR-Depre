@@ -137,12 +137,12 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
   }
 }
 
-export function footballMatchEnded(state, format) {
+export function footballMatchEnded(state, format, allowDraw = false) {
   const rules = MATCH_FORMATS[format];
   if (rules.goalTarget && Math.max(...state.score) >= rules.goalTarget) return true;
   if (state.overtime && state.score[0] !== state.score[1]) return true;
   if (state.clock > 0) return false;
-  if (format === 'classic' && state.score[0] === state.score[1] && !state.overtime) {
+  if (!allowDraw && format === 'classic' && state.score[0] === state.score[1] && !state.overtime) {
     state.overtime = true;
     state.clock = rules.overtimeSeconds;
     return false;

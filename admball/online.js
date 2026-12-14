@@ -9,6 +9,8 @@ import { createMatchTransport } from './match-transport.js';
 import { playMatchSound, setMatchAudio } from './match-audio.js';
 import { createMatchConfig, MATCH_FORMATS, MATCH_TIMES, TEAM_SIZES } from './match-contract.js';
 import { driveSoloPlayers, fillBotSlots, footballMatchEnded, soloRoster } from './solo-match.js';
+import { DIVISIONS, shuffled } from './solo-season.js';
+import { createSoloSeasonView } from './solo-season-view.js';
 import { createControlSettings } from './control-settings.js';
 import { startSocial } from './social.js';
 import { activeLineup, humanResult, rulesSignature, sameLineup } from './human-result.js';
@@ -209,6 +211,14 @@ function render(){if(!me){root.innerHTML=`<header><div class="brand"><div class=
 if (!duelMode && footballEntry === 'home' && connectionState === 'connecting') { renderFootballEntryLoading(); return; }
 if (!duelMode && auth.currentUser?.uid === me.uid) void personalControls.load(me.uid);
 if (tournamentView && !ticMode) { renderTournament(); return; }
+if (!duelMode && footballEntry === 'solo-modes') {
+  if (!root.querySelector('#soloModes')) renderSoloModes();
+  return;
+}
+if (!duelMode && footballEntry === 'solo-season') {
+  if (!root.querySelector('#soloSeason')) soloSeasonView.render();
+  return;
+}
 if (!duelMode && footballEntry === 'solo') {
   if (!root.querySelector('#soloSetup')) renderSoloSetup();
   return;
@@ -553,7 +563,7 @@ function renderFootballEntry() {
       </nav>
     </section>`;
     root.querySelector('#footballOnline')?.addEventListener('click', () => openFootballEntry('online', '#footballQuick'));
-    root.querySelector('#footballSolo')?.addEventListener('click', () => openFootballEntry('solo', '#soloBack'));
+    root.querySelector('#footballSolo')?.addEventListener('click', () => openFootballEntry('solo-modes', '#soloNormal'));
     root.querySelector('#footballBack')?.addEventListener('click', () => openFootballEntry('home', '#footballOnline'));
     root.querySelector('#footballRooms')?.addEventListener('click', () => openFootballEntry('rooms', '#finderBack'));
     root.querySelector('#footballPrivate')?.addEventListener('click', openPrivateRoom);
@@ -573,22 +583,73 @@ const soloFormats = {
 };
 const soloTurfs = { classic: 'Listras largas', fine: 'Listras finas', plain: 'Gramado uniforme', checker: 'Xadrez', diagonal: 'Diagonal' };
 let soloOptions = { teamSize: 1, difficulty: 'medium', format: 'classic', ballModel: 'classic' };
-const soloLeagues = { 'bra.1': 'Série A', 'bra.2': 'Série B' };
+const soloLeagues = { 'bra.1': 'A', 'bra.2': 'B', 'bra.3': 'C', 'bra.4': 'D' };
 const soloCatalog = new Map();
+let brazilCatalogRequest;
+
+function loadBrazilCatalog() {
+  brazilCatalogRequest ??= fetch('/admball/brazil-clubs-2026.json').then(response => {
+    if (!response.ok) throw new Error('Catálogo indisponível');
+    return response.json();
+  }).catch(error => {
+    brazilCatalogRequest = null;
+    throw error;
+  });
+  return brazilCatalogRequest;
+}
+
+const soloSeasonView = createSoloSeasonView({
+  root, escape: esc, shieldMarkup, loadCatalog: loadBrazilCatalog,
+  getUser: () => me.uid,
+  back: () => openFootballEntry('solo-modes', '#soloChampionship'),
+  play: (home, away, game, clubId, difficulty) => {
+    const playerHome = home.id === clubId;
+    const clubs = playerHome ? { blue: home, red: away } : { blue: away, red: home };
+    startSoloMatch(createMatchConfig({ kind: 'solo', difficulty, teamSize: 1 }), randomKickoff(), clubs, { ...game, playerHome });
+  },
+});
+
+function randomKickoff() {
+  return crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'blue' : 'red';
+}
+
+function renderSoloModes() {
+  root.innerHTML = `<section class="football-entry" id="soloModes">
+    <div class="football-entry-info"><button class="secondary" id="soloModesBack">Voltar</button><h1>Jogar sozinho</h1></div>
+    <div class="football-entry-field" aria-hidden="true"></div>
+    <div class="football-entry-actions">
+      <button class="primary" id="soloNormal">Jogo normal</button>
+      <button class="secondary" id="soloQuick">Jogo avulso com times aleatórios</button>
+      <button class="secondary" id="soloChampionship">Campeonato brasileiro</button>
+      <p id="soloModeStatus" role="status"></p>
+    </div>
+  </section>`;
+  root.querySelector('#soloModesBack').onclick = () => openFootballEntry('home', '#footballSolo');
+  root.querySelector('#soloNormal').onclick = () => openFootballEntry('solo', '#soloBack');
+  root.querySelector('#soloChampionship').onclick = () => openFootballEntry('solo-season', '#soloSeasonBack');
+  root.querySelector('#soloQuick').onclick = async event => {
+    const button = event.currentTarget;
+    const status = root.querySelector('#soloModeStatus');
+    button.disabled = true;
+    status.textContent = 'Sorteando os clubes…';
+    try {
+      const catalog = await loadBrazilCatalog();
+      if (!button.isConnected || roomId) return;
+      const [blue, red] = shuffled(DIVISIONS.flatMap(tier => catalog[tier]));
+      startSoloMatch(createMatchConfig({ kind: 'solo' }), randomKickoff(), { blue, red });
+    } catch {
+      status.textContent = 'Não foi possível carregar os clubes. Tente novamente.';
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
 
 async function loadSoloLeague(league) {
   if (soloCatalog.has(league)) return soloCatalog.get(league);
-  const response = await fetch(`/api/espn?resource=teams&league=${league}`, { signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('Catálogo ESPN indisponível');
-  const data = await response.json();
-  const clubs = (data.sports?.[0]?.leagues?.[0]?.teams || []).flatMap(({ team }) => {
-    const name = team?.displayName || team?.name;
-    const url = team?.logos?.find(logo => /^https:\/\//i.test(logo.href))?.href;
-    return team?.id && name && url ? [{ id: String(team.id), name, shield: { url } }] : [];
-  }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  if (!clubs.length) throw new Error('Catálogo ESPN vazio');
-  soloCatalog.set(league, clubs);
-  return clubs;
+  const division = soloLeagues[league];
+  const backup = (await loadBrazilCatalog())[division];
+  soloCatalog.set(league, [...backup].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
 }
 
 function soloClub(key) {
@@ -608,28 +669,40 @@ function configureSoloClubs(form) {
       crest.hidden = !club;
       if (club) crest.src = club.shield.url;
       else crest.removeAttribute('src');
+      const button = form.querySelector(`[data-random-club="${select.name}"]`);
+      button.innerHTML = club ? `<img src="${esc(club.shield.url)}" alt=""> Sortear outro` : 'Sortear time';
     }
   };
   const load = async () => {
     retry.hidden = true;
-    status.textContent = 'Carregando clubes da ESPN…';
+    status.textContent = 'Carregando clubes…';
     const results = await Promise.allSettled(Object.keys(soloLeagues).map(loadSoloLeague));
     if (!form.isConnected) return;
     const groups = Object.entries(soloLeagues).map(([league, label]) => {
       const clubs = soloCatalog.get(league);
-      return clubs ? `<optgroup label="${label}">${clubs.map(club =>
+      return clubs ? `<optgroup label="Série ${label}">${clubs.map(club =>
         `<option value="${league}:${esc(club.id)}">${esc(club.name)}</option>`).join('')}</optgroup>` : '';
     }).join('');
     for (const select of [blue, red]) {
       const selected = select.value || soloOptions[select.name];
       select.innerHTML = `<option value="">${select === blue ? 'Meu time do ADMBall' : 'Vermelho'}</option>${groups}`;
       if (soloClub(selected)) select.value = selected;
+      form.querySelector(`[data-random-club="${select.name}"]`).disabled = !groups;
     }
     updateCrests();
     retry.hidden = results.every(result => result.status === 'fulfilled');
-    status.textContent = retry.hidden ? '' : 'Parte do catálogo da ESPN está indisponível.';
+    status.textContent = retry.hidden ? '' : 'Não foi possível carregar todos os clubes.';
   };
-  for (const select of [blue, red]) select.addEventListener('change', updateCrests);
+  for (const select of [blue, red]) {
+    select.addEventListener('change', updateCrests);
+    form.querySelector(`[data-random-club="${select.name}"]`).onclick = () => {
+      const other = select === blue ? red : blue;
+      const choices = [...select.querySelectorAll('optgroup option')].filter(option => option.value !== other.value && option.value !== select.value);
+      if (!choices.length) return;
+      select.value = choices[Math.floor(Math.random() * choices.length)].value;
+      updateCrests();
+    };
+  }
   retry.onclick = load;
   void load();
 }
@@ -662,8 +735,10 @@ function renderSoloSetup() {
       </div>
       <fieldset><legend>Clubes</legend>
         <div class="solo-settings solo-club-settings">
-          <label>Seu time<span><img data-club-crest="blueClub" alt="" hidden><select name="blueClub"><option value="">Meu time do ADMBall</option></select></span></label>
-          <label>Adversário<span><img data-club-crest="redClub" alt="" hidden><select name="redClub"><option value="">Vermelho</option></select></span></label>
+          <div><label>Seu time<span><img data-club-crest="blueClub" alt="" hidden><select name="blueClub"><option value="">Meu time do ADMBall</option></select></span></label>
+          <button type="button" class="secondary solo-draw" data-random-club="blueClub" disabled>Sortear time</button></div>
+          <div><label>Adversário<span><img data-club-crest="redClub" alt="" hidden><select name="redClub"><option value="">Vermelho</option></select></span></label>
+          <button type="button" class="secondary solo-draw" data-random-club="redClub" disabled>Sortear time</button></div>
         </div>
         <div class="solo-club-status"><span id="soloClubStatus" role="status"></span><button type="button" class="secondary" id="soloClubRetry" hidden>Tentar novamente</button></div>
       </fieldset>
@@ -705,7 +780,7 @@ function renderSoloSetup() {
   });
   updateFormat();
   updatePreview();
-  root.querySelector('#soloBack').onclick = () => openFootballEntry('home', '#footballSolo');
+  root.querySelector('#soloBack').onclick = () => openFootballEntry('solo-modes', '#soloNormal');
   form.onsubmit = event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form));
@@ -748,11 +823,15 @@ function pickSoloField() {
   dialog.showModal();
 }
 
-function startSoloMatch(config, kickoffTeam, soloClubs) {
+function startSoloMatch(config, kickoffTeam, soloClubs, seasonGame) {
   const players = soloRoster(me, config);
+  for (const player of Object.values(players)) {
+    const club = soloClubs?.[player.team];
+    if (club) Object.assign(player, { shield: club.shield, teamName: club.name, avatarSvg: null });
+  }
   roomId = 'local-solo';
   roomData = {
-    localSolo: true, config, players, soloClubs, hostUid: me.uid, status: 'playing',
+    localSolo: true, config, players, soloClubs, seasonGame, hostUid: me.uid, status: 'playing',
     teamSize: config.teamSize, duration: config.durationSeconds, ballModel: config.ballModel,
     startedAt: Date.now(),
     state: {
@@ -769,14 +848,16 @@ function startSoloMatch(config, kickoffTeam, soloClubs) {
 
 function finishSoloMatch() {
   roomData.status = 'finished';
+  if (roomData.seasonGame) soloSeasonView.record(roomData.seasonGame, finalScore(roomData));
   void showEndSequence(roomData, exitSoloMatch);
 }
 
 function exitSoloMatch() {
   setMatchAudio(false);
   gameSurface.classList.remove('local-solo');
+  root.replaceChildren();
   returnToRoomList();
-  root.querySelector('#soloBack')?.focus();
+  root.querySelector('#soloBack, #soloSeasonBack, #soloQuick')?.focus();
 }
 
 function resumeHostedFootballRoom() {
@@ -1146,7 +1227,7 @@ async function join(id, team, spectator, { quiet = false } = {}) {
     joiningRoom = false;
   }
 }
-function syncMyAppearance(){const current=roomData?.players?.[me.uid];if(!current||appearanceSyncPending)return;const next={name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null};if(current.name===next.name&&current.teamName===next.teamName&&JSON.stringify(current.shield||null)===JSON.stringify(next.shield||null)&&current.avatarSvg===(next.avatarSvg||null))return;appearanceSyncPending=true;update(ref(db,`${roomPathFor(roomId)}/players/${me.uid}`),next).catch(()=>{}).finally(()=>{appearanceSyncPending=false})}
+function syncMyAppearance(){if(roomData?.localSolo)return;const current=roomData?.players?.[me.uid];if(!current||appearanceSyncPending)return;const next={name:me.name,teamName:me.teamName,shield:me.shield,avatarSvg:me.avatarSvg||null};if(current.name===next.name&&current.teamName===next.teamName&&JSON.stringify(current.shield||null)===JSON.stringify(next.shield||null)&&current.avatarSvg===(next.avatarSvg||null))return;appearanceSyncPending=true;update(ref(db,`${roomPathFor(roomId)}/players/${me.uid}`),next).catch(()=>{}).finally(()=>{appearanceSyncPending=false})}
 let matchTransport, transportRoomId, reconnectTimer;
 let matchSequence = 0, receivedSequence = -1, finalizingMatch = null;
 let finishRetryAfter = 0;
@@ -2023,7 +2104,7 @@ function tick(t) {
       }
     }
     const clock = Math.ceil(state.clock ?? roomData.duration);
-    if (roomData.config && footballMatchEnded(state, roomData.config.format)) {
+    if (roomData.config && footballMatchEnded(state, roomData.config.format, Boolean(roomData.seasonGame))) {
       updateScoreboard(state.score);
       if (roomData.localSolo) finishSoloMatch();
       else void finishMatch(state.score);
@@ -2308,7 +2389,7 @@ function showMatchResult(match, onReturn) {
   dialog.innerHTML = `<h2 id="matchResultTitle">Fim de jogo</h2>
     ${match.localSolo ? soloResultMarkup(match, blue, red) : `<div class="match-result-score">${team('blue', blue)}${team('red', red)}</div>`}
     ${match.seriesResults?.length ? `<p>${match.seriesResults.map(([a, b], i) => `Jogo ${i + 1}: ${a} × ${b}`).join(' · ')}</p>` : ''}
-    <p>${esc(winner)}</p><form method="dialog"><button class="primary">${match.localSolo ? 'Voltar à configuração' : onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
+    <p>${esc(winner)}</p><form method="dialog"><button class="primary">${match.seasonGame ? 'Voltar ao campeonato' : match.localSolo ? 'Voltar ao modo solo' : onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
   dialog.addEventListener('close', () => {
     dialog.remove();
     onReturn?.();
@@ -2320,7 +2401,7 @@ function showMatchResult(match, onReturn) {
 function returnToRoomList() {
   stopRoom?.();
   stopRoom = null;
-  if (!roomData?.temporaryResult || roomData.hostUid !== me.uid) cancelRoomDisconnect();
+  if (!roomData?.localSolo && (!roomData?.temporaryResult || roomData.hostUid !== me.uid)) cancelRoomDisconnect();
   closeMatchTransport();
   checkpointAt = 0;
   cancelAnimationFrame(raf);

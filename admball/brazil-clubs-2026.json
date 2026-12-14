@@ -1,0 +1,1198 @@
+{
+  "A": [
+    {
+      "id": "espn-3458",
+      "name": "Athletico-PR",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3458.png"
+      }
+    },
+    {
+      "id": "espn-7632",
+      "name": "Atlético-MG",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/7632.png"
+      }
+    },
+    {
+      "id": "espn-9967",
+      "name": "Bahia",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9967.png"
+      }
+    },
+    {
+      "id": "espn-6086",
+      "name": "Botafogo",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6086.png"
+      }
+    },
+    {
+      "id": "espn-9318",
+      "name": "Chapecoense",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9318.png"
+      }
+    },
+    {
+      "id": "espn-874",
+      "name": "Corinthians",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/874.png"
+      }
+    },
+    {
+      "id": "espn-3456",
+      "name": "Coritiba",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3456.png"
+      }
+    },
+    {
+      "id": "espn-2022",
+      "name": "Cruzeiro",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/2022.png"
+      }
+    },
+    {
+      "id": "espn-819",
+      "name": "Flamengo",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/819.png"
+      }
+    },
+    {
+      "id": "espn-3445",
+      "name": "Fluminense",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3445.png"
+      }
+    },
+    {
+      "id": "espn-6273",
+      "name": "Grêmio",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6273.png"
+      }
+    },
+    {
+      "id": "espn-1936",
+      "name": "Internacional",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/1936.png"
+      }
+    },
+    {
+      "id": "espn-9169",
+      "name": "Mirassol",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9169.png"
+      }
+    },
+    {
+      "id": "espn-2029",
+      "name": "Palmeiras",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/2029.png"
+      }
+    },
+    {
+      "id": "espn-6079",
+      "name": "Red Bull Bragantino",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6079.png"
+      }
+    },
+    {
+      "id": "espn-4936",
+      "name": "Remo",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/4936.png"
+      }
+    },
+    {
+      "id": "espn-2674",
+      "name": "Santos",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/2674.png"
+      }
+    },
+    {
+      "id": "espn-2026",
+      "name": "São Paulo",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/2026.png"
+      }
+    },
+    {
+      "id": "espn-3454",
+      "name": "Vasco da Gama",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3454.png"
+      }
+    },
+    {
+      "id": "espn-3457",
+      "name": "Vitória",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3457.png"
+      }
+    }
+  ],
+  "B": [
+    {
+      "id": "espn-6154",
+      "name": "América Mineiro",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6154.png"
+      }
+    },
+    {
+      "id": "espn-20851",
+      "name": "Athletic",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/20851.png"
+      }
+    },
+    {
+      "id": "espn-10357",
+      "name": "Atlético Goianiense",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/10357.png"
+      }
+    },
+    {
+      "id": "espn-9966",
+      "name": "Avaí",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9966.png"
+      }
+    },
+    {
+      "id": "espn-10281",
+      "name": "Botafogo-SP",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/10281.png"
+      }
+    },
+    {
+      "id": "espn-9970",
+      "name": "CRB",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9970.png"
+      }
+    },
+    {
+      "id": "espn-9969",
+      "name": "Ceará",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9969.png"
+      }
+    },
+    {
+      "id": "espn-9971",
+      "name": "Criciúma",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9971.png"
+      }
+    },
+    {
+      "id": "espn-17313",
+      "name": "Cuiabá",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/17313.png"
+      }
+    },
+    {
+      "id": "espn-6272",
+      "name": "Fortaleza",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6272.png"
+      }
+    },
+    {
+      "id": "espn-3395",
+      "name": "Goiás",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3395.png"
+      }
+    },
+    {
+      "id": "espn-6270",
+      "name": "Juventude",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/6270.png"
+      }
+    },
+    {
+      "id": "espn-17333",
+      "name": "Londrina",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/17333.png"
+      }
+    },
+    {
+      "id": "espn-18127",
+      "name": "Novorizontino",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/18127.png"
+      }
+    },
+    {
+      "id": "espn-7633",
+      "name": "Náutico",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/7633.png"
+      }
+    },
+    {
+      "id": "espn-18187",
+      "name": "Operário PR",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/18187.png"
+      }
+    },
+    {
+      "id": "espn-3459",
+      "name": "Ponte Preta",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/3459.png"
+      }
+    },
+    {
+      "id": "espn-7635",
+      "name": "Sport",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/7635.png"
+      }
+    },
+    {
+      "id": "espn-11268",
+      "name": "São Bernardo",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/11268.png"
+      }
+    },
+    {
+      "id": "espn-9973",
+      "name": "Vila Nova",
+      "shield": {
+        "url": "https://a.espncdn.com/i/teamlogos/soccer/500/9973.png"
+      }
+    }
+  ],
+  "C": [
+    {
+      "id": "cbf-63524",
+      "name": "Botafogo Pb Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63524/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-63843",
+      "name": "Brusque",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63843/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20038",
+      "name": "Ferroviária",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20038/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-21918",
+      "name": "Maringá FC SAF",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21918/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-35322",
+      "name": "Floresta",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35322/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20107",
+      "name": "Inter de Limeira",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20107/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20017",
+      "name": "Paysandu",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20017/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20039",
+      "name": "Santa Cruz",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20039/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20379",
+      "name": "Ypiranga",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20379/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20024",
+      "name": "Guarani",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20024/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-59879",
+      "name": "Figueirense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/59879/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20043",
+      "name": "Maranhão",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20043/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-64052",
+      "name": "Amazonas SAF",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64052/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20062",
+      "name": "Caxias",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20062/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-64742",
+      "name": "ITUANO FC",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64742/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20065",
+      "name": "Volta Redonda",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20065/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-40387",
+      "name": "Barra Futebol Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/40387/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20164",
+      "name": "Anápolis",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20164/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-20057",
+      "name": "Itabaiana",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20057/escudo.jpg"
+      }
+    },
+    {
+      "id": "cbf-64368",
+      "name": "Confiança",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64368/escudo.jpg"
+      }
+    }
+  ],
+  "D": [
+    {
+      "id": "cbf-59102",
+      "name": "Manauara",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/59102/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-20050",
+      "name": "Nacional",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20050/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-21638",
+      "name": "São Raimundo",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21638/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-62190",
+      "name": "Monte Roraima",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62190/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-52844",
+      "name": "Manaus",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/52844/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-20353",
+      "name": "Sampaio",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20353/escudo.jpg"
+      },
+      "group": 0
+    },
+    {
+      "id": "cbf-53757",
+      "name": "Guaporé F.c.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/53757/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-56220",
+      "name": "Gazin Porto Velho",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/56220/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-21745",
+      "name": "Araguaina Futebol E Regatas",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21745/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-20380",
+      "name": "Independência",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20380/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-32816",
+      "name": "Galvez",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/32816/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-54133",
+      "name": "Humaitá",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/54133/escudo.jpg"
+      },
+      "group": 1
+    },
+    {
+      "id": "cbf-20098",
+      "name": "Gama",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20098/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-21725",
+      "name": "Luverdense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21725/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-62652",
+      "name": "Brasiliense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62652/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-21889",
+      "name": "Aparecidense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21889/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-59905",
+      "name": "Primavera Atlético Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/59905/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-37539",
+      "name": "Inhumas E. C.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/37539/escudo.jpg"
+      },
+      "group": 2
+    },
+    {
+      "id": "cbf-37743",
+      "name": "Capital",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/37743/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-20101",
+      "name": "Goiatuba",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20101/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-63519",
+      "name": "Ceilândia Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63519/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-20064",
+      "name": "Mixto",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20064/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-20287",
+      "name": "União",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20287/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-35079",
+      "name": "Operário",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35079/escudo.jpg"
+      },
+      "group": 3
+    },
+    {
+      "id": "cbf-20810",
+      "name": "Trem",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20810/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-20782",
+      "name": "Aguia de Maraba",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20782/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-20372",
+      "name": "Imperatriz",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20372/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-20100",
+      "name": "Tuna Luso",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20100/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-20288",
+      "name": "Tocantinopolis",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20288/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-21829",
+      "name": "Oratório",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21829/escudo.jpg"
+      },
+      "group": 4
+    },
+    {
+      "id": "cbf-35361",
+      "name": "Iguatu",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35361/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-35330",
+      "name": "Maracana",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35330/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-20429",
+      "name": "Parnahyba",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20429/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-20056",
+      "name": "Sampaio Corrêa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20056/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-20029",
+      "name": "Moto Club",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20029/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-21894",
+      "name": "Iape",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21894/escudo.jpg"
+      },
+      "group": 5
+    },
+    {
+      "id": "cbf-20091",
+      "name": "Ferroviário",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20091/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-20111",
+      "name": "Piauí",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20111/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-35775",
+      "name": "Fluminense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35775/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-53914",
+      "name": "Altos",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/53914/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-62217",
+      "name": "Tirol - SAF",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62217/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-35316",
+      "name": "Fc Atlético Cearense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35316/escudo.jpg"
+      },
+      "group": 6
+    },
+    {
+      "id": "cbf-20042",
+      "name": "Abc F. C.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20042/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-62025",
+      "name": "America F.c. Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62025/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-59116",
+      "name": "Maguary",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/59116/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-20112",
+      "name": "Central de Caruaru",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20112/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-20390",
+      "name": "Sousa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20390/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-60415",
+      "name": "Laguna",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/60415/escudo.jpg"
+      },
+      "group": 7
+    },
+    {
+      "id": "cbf-20071",
+      "name": "Treze",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20071/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-20034",
+      "name": "Sergipe",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20034/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-37846",
+      "name": "Serra Branca Esporte Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/37846/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-35680",
+      "name": "Lagarto F.c.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35680/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-55531",
+      "name": "Retrô",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/55531/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-35768",
+      "name": "Decisão",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35768/escudo.jpg"
+      },
+      "group": 8
+    },
+    {
+      "id": "cbf-20045",
+      "name": "Csa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20045/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-35212",
+      "name": "Juazeirense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35212/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-20108",
+      "name": "Asa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20108/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-35152",
+      "name": "Jacuipense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35152/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-35522",
+      "name": "Cse",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/35522/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-20236",
+      "name": "Atlético de Alagoinhas",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20236/escudo.jpg"
+      },
+      "group": 9
+    },
+    {
+      "id": "cbf-64223",
+      "name": "Uberlândia Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64223/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-34709",
+      "name": "Betim Futebol",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/34709/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-64669",
+      "name": "CRAC",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64669/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-21817",
+      "name": "Ivinhema Futebol Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21817/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-63665",
+      "name": "Abecat Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63665/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-20041",
+      "name": "Operário",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20041/escudo.jpg"
+      },
+      "group": 10
+    },
+    {
+      "id": "cbf-20432",
+      "name": "Democrata",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20432/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-34027",
+      "name": "Tombense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/34027/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-20081",
+      "name": "Vitoria F. C.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20081/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-62546",
+      "name": "Rio Branco",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62546/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-62328",
+      "name": "Porto Sport Club",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/62328/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-21942",
+      "name": "Real Noroeste Capixaba F. C.",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21942/escudo.jpg"
+      },
+      "group": 11
+    },
+    {
+      "id": "cbf-63521",
+      "name": "Portuguesa Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63521/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-31399",
+      "name": "Água Santa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/31399/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-20805",
+      "name": "Portuguesa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20805/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-20046",
+      "name": "América",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20046/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-20249",
+      "name": "Madureira",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20249/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-63322",
+      "name": "Pouso Alegre Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63322/escudo.jpg"
+      },
+      "group": 12
+    },
+    {
+      "id": "cbf-20072",
+      "name": "Xv de Piracicaba",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20072/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-20082",
+      "name": "Noroeste",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20082/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-31535",
+      "name": "Velo Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/31535/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-32387",
+      "name": "Sampaio Correa",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/32387/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-64287",
+      "name": "Nova Iguaçu Saf",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64287/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-32036",
+      "name": "Marica",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/32036/escudo.jpg"
+      },
+      "group": 13
+    },
+    {
+      "id": "cbf-39727",
+      "name": "Santa Catarina Clube",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/39727/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-20816",
+      "name": "Leão do Vale - Cianorte",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20816/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-21922",
+      "name": "Cascavel",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/21922/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-33061",
+      "name": "São Luiz",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/33061/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-20076",
+      "name": "Joinville",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20076/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-20225",
+      "name": "Guarany FC",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20225/escudo.jpg"
+      },
+      "group": 14
+    },
+    {
+      "id": "cbf-63571",
+      "name": "Blumenau",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/63571/escudo.jpg"
+      },
+      "group": 15
+    },
+    {
+      "id": "cbf-20207",
+      "name": "Marcílio Dias",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20207/escudo.jpg"
+      },
+      "group": 15
+    },
+    {
+      "id": "cbf-54488",
+      "name": "Sãojoseense",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/54488/escudo.jpg"
+      },
+      "group": 15
+    },
+    {
+      "id": "cbf-20319",
+      "name": "São José",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/20319/escudo.jpg"
+      },
+      "group": 15
+    },
+    {
+      "id": "cbf-64810",
+      "name": "Gremio Esportivo Brasil SAF",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/64810/escudo.jpg"
+      },
+      "group": 15
+    },
+    {
+      "id": "cbf-56804",
+      "name": "Azuriz",
+      "shield": {
+        "url": "https://conteudo.cbf.com.br/clubes/56804/escudo.jpg"
+      },
+      "group": 15
+    }
+  ]
+}
