@@ -367,6 +367,9 @@
 .season-club > span { overflow-wrap: anywhere; }
 .season-crest { flex-shrink: 0; width: 20px; height: 20px; object-fit: contain; }
 .season-filters { max-width: 410px; }
+.season-campaign-settings { align-items: end; }
+.solo-pause-dialog { text-align: center; }
+.solo-pause-dialog form { gap: 16px; }
 .season-detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 18px; }
 .season-table-scroll { overflow-x: auto; }
 .season-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }

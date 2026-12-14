@@ -107,6 +107,28 @@ function bankShot(ball, aim, goalX, field, opponents, positions, powerAvailable)
   return null;
 }
 
+function directTarget(ball, goalX, field, opponents, positions, previous) {
+  const dx = goalX - ball.x;
+  const spread = (field.goal / 2 - PHYSICS.ballRadius - PHYSICS.postRadius) * .72;
+  let best = 0, bestScore = -Infinity;
+  for (const y of [0, -spread, spread]) {
+    let score = Math.abs(y) ? -5 : 0;
+    if (y === previous) score += 3;
+    for (const { uid } of opponents) {
+      const body = positions[uid];
+      const fraction = (body.x - ball.x) / dx;
+      if (fraction <= 0 || fraction > 1.08) continue;
+      const frames = Math.min(22, Math.abs(body.x - ball.x) / PHYSICS.shot);
+      const ahead = Math.max(0, Math.min(1, fraction + (body.vx || 0) * frames / dx));
+      const defendedY = body.y + (body.vy || 0) * frames;
+      const laneY = ball.y + (y - ball.y) * ahead;
+      score -= Math.max(0, 66 - Math.abs(defendedY - laneY));
+    }
+    if (score > bestScore) { bestScore = score; best = y; }
+  }
+  return best;
+}
+
 export function soloRoster(player, config) {
   const players = { [player.uid]: { ...player, team: 'blue', spectator: false } };
   return fillBotSlots(players, config.teamSize);
@@ -178,17 +200,27 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
           && now - previous.time < skill.delay && (!previous.sprint || now < previous.sprintUntil)) continue;
       const body = positions[player.uid];
       const saveBurst = level === 'hard' ? 1100 : 850;
+      const goalY = level !== 'easy' && chasing && !intercepting
+        ? directTarget(ball, goalX, field, opponents, positions, previous?.goalY) : 0;
       const bank = level === 'hard' && chasing && !intercepting && !defending
+          && channelBlocked(ball, goalX, goalY, opponents, positions)
         ? bankApproach({ x: ballX, y: ballY }, body, goalX, field, opponents, positions, kickoffTeam) : null;
-      const approach = bank ?? Math.atan2(-ballY, goalX - ballX);
+      const approach = bank ?? Math.atan2(goalY - ballY, goalX - ballX);
       const chaseDistance = distanceTo(player, ballX, ballY);
       const goingAround = (body.x - ballX) * direction > 4 && chaseDistance < 85;
       let targetX, targetY;
+      const stamina = body.stamina ?? 100;
+      const emergency = intercepting && !previous?.intercepting;
+      const sprintReserve = intercepting ? 18 : skill.reserve;
       if (intercepting) {
-        const budget = (body.stamina ?? 100) > skill.reserve
-          ? (previous?.sprintUntil > now ? previous.sprintUntil - now : now >= (previous?.sprintReady ?? 0) ? saveBurst : 0)
+        const budget = stamina > sprintReserve
+          ? (emergency || now >= (previous?.sprintReady ?? 0) ? saveBurst : Math.max(0, (previous?.sprintUntil ?? 0) - now))
           : 0;
         ({ x: targetX, y: targetY } = interceptPoint(ball, threat, body, field, defendingKickoff, budget * PHYSICS.hz / 1000));
+        const trailing = !kickoffTeam && (ball.x - body.x) * threat.sign > 0;
+        if (trailing && chaseDistance < 82 && Math.abs(body.y - ball.y) < 32) {
+          targetY = ball.y + (body.y < ball.y ? -38 : 38);
+        }
       } else if (chasing) {
         targetX = ballX - Math.cos(approach) * 29;
         targetY = ballY - Math.sin(approach) * 29;
@@ -221,18 +253,30 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
         : player === cover && recovering);
       let sprintUntil = previous?.sprintUntil ?? 0;
       let sprintReady = previous?.sprintReady ?? 0;
-      const canSprint = skill.burst && (!kickoffTeam || intercepting) && distance > 54 && (body.stamina ?? 100) > skill.reserve;
-      if (canSprint && urgent && now >= sprintReady) {
+      const canSprint = skill.burst && (!kickoffTeam || intercepting) && distance > (intercepting ? 34 : 54) && stamina > sprintReserve;
+      if (canSprint && urgent && (emergency || now >= sprintReady)) {
         sprintUntil = now + (intercepting ? saveBurst : skill.burst);
         sprintReady = sprintUntil + skill.recovery;
       }
       const sprint = Boolean(canSprint && urgent && now < sprintUntil);
-      inputs.set(player.uid, { x: dx * scale, y: dy * scale, sprint, sprintUntil, sprintReady, time: now, chasing, kickoffTeam, intercepting });
+      const input = { x: dx * scale, y: dy * scale, sprint, sprintUntil, sprintReady, time: now, chasing, kickoffTeam, intercepting, goalY };
+      inputs.set(player.uid, input);
 
       if ((chasing || intercepting) && canKick(state, player.uid, 'shot')) {
         const shotDirection = actionDirection(body, ball, {}, 'shot');
         const powerAvailable = canKick(state, player.uid, 'power');
+        if (intercepting && shotDirection && shotDirection.x * direction < .45) {
+          // A directional pass clears upfield even if the defender is behind the ball.
+          input.x = direction;
+          input.y = Math.sign(ball.y) * .45;
+          input.sprint = false;
+          queueAction(player.uid, 'pass');
+          continue;
+        }
+        const directPath = level !== 'easy' && shotDirection
+          && shotPath(ball, kickVelocity(ball, shotDirection, powerAvailable ? 'power' : 'shot'), goalX, field);
         const reboundShot = level !== 'easy' && !defending && !intercepting && shotDirection
+          && (!directPath || directPath.bounced)
           ? bankShot(ball, shotDirection, goalX, field, opponents, positions, powerAvailable) : null;
         if (reboundShot) {
           queueAction(player.uid, reboundShot);
@@ -240,10 +284,12 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
         }
         const shotX = ball.x - body.x;
         const shotY = ball.y - body.y;
-        const aim = Math.atan2(-ball.y, goalX - ball.x);
+        const aim = Math.atan2(goalY - ball.y, goalX - ball.x);
         const offset = Math.atan2(shotY, shotX) - aim;
         const angle = Math.abs(Math.atan2(Math.sin(offset), Math.cos(offset)));
-        const aligned = angle < (level === 'easy' ? .26 : .33);
+        const directScoringLane = directPath && !directPath.bounced
+          && Math.abs(directPath.pointAt(directPath.distance).y - goalY) < field.goal * .28;
+        const aligned = directScoringLane || angle < (level === 'easy' ? .26 : .22);
         const clearing = intercepting || (defending && opponentDistance < 95 && shotX * direction > Math.abs(shotY));
         if (shotX * direction > 0 && (aligned || clearing)) {
           const goalDistance = Math.hypot(goalX - ball.x, ball.y);

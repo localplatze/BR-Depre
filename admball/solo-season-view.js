@@ -2,6 +2,10 @@ import {
   DIVISIONS, clubDivision, createSeason, nextSeasonGame, playSeasonRound,
   seasonFinished, seasonTable, startNextSeason,
 } from './solo-season.js';
+import { SOLO_MATCH_TIMES } from './match-contract.js';
+
+const durationOptions = selected => SOLO_MATCH_TIMES.map(time =>
+  `<option value="${time}"${time === selected ? ' selected' : ''}>${time / 60} min</option>`).join('');
 
 export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, getUser, back, play }) {
   let selectedTier, selectedGroup, selectedPhase, selectedRound;
@@ -27,7 +31,7 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
     try {
       const season = read();
       const next = season && nextSeasonGame(season);
-      if (!season || season.year !== game.year || !next ||
+      if (!season || season.campaignId !== game.campaignId || season.year !== game.year || !next ||
           ['home', 'away', 'phase', 'round'].some(field => next[field] !== game[field])) {
         notice = 'A temporada já avançou em outra tela.';
         unsavedResult = null;
@@ -92,6 +96,7 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
           a.name.localeCompare(b.name, 'pt-BR')).map(club => `<option value="${escape(club.id)}">${escape(club.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <label>Começar<select name="start"><option value="start">Na primeira rodada</option><option value="late">Na reta final da primeira fase</option></select></label>
         <label>Dificuldade<select name="difficulty"><option value="easy">Fácil</option><option value="medium" selected>Média</option><option value="hard">Difícil</option></select></label>
+        <label>Duração das partidas<select name="duration">${durationOptions(120)}</select></label>
       </div>
       <p>Elencos de 2026. Você joga pelo seu clube e o ADMBall simula os demais jogos. A temporada fica salva neste aparelho.</p>
       <button type="submit" class="primary">Criar temporada</button>
@@ -102,7 +107,9 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
       try {
         if (read()) { render(); return; }
         const season = createSeason(catalog, values.club, values.start);
+        season.campaignId = crypto.randomUUID();
         season.difficulty = values.difficulty;
+        season.durationSeconds = Number(values.duration);
         write(season);
         selectedTier = undefined;
         notice = '';
@@ -126,6 +133,7 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
     const round = selectedRound ?? Math.min(phase.cursor, phase.rounds.length - 1);
     const next = nextSeasonGame(season);
     const finished = seasonFinished(season);
+    const duration = SOLO_MATCH_TIMES.includes(season.durationSeconds) ? season.durationSeconds : 120;
     const retry = unsavedResult?.uid === getUser();
     const club = id => season.clubs[id];
     const name = id => escape(club(id)?.name || '—');
@@ -147,6 +155,10 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
     <div class="season-filters solo-settings">
       <label>Divisão<select id="seasonTier">${DIVISIONS.map(value => option(value, `Série ${value}`, tier)).join('')}</select></label>
       ${groups.length > 1 ? `<label>Grupo da classificação<select id="seasonGroup">${groups.map((_, index) => option(index, tier === 'D' ? `Grupo A${index + 1}` : `Grupo ${['B', 'C'][index]}`, group)).join('')}</select></label>` : ''}
+    </div>
+    <div class="season-filters solo-settings season-campaign-settings">
+      <label>Tempo por partida<select id="seasonDuration">${durationOptions(duration)}</select></label>
+      <button class="secondary" type="button" id="seasonReset">Reiniciar campeonato</button>
     </div>
     <div class="season-detail">
       <section><h2>Classificação${groups.length > 1 ? ` · Grupo ${tier === 'D' ? `A${group + 1}` : ['B', 'C'][group]}` : ''}</h2>
@@ -181,7 +193,25 @@ export function createSoloSeasonView({ root, escape, shieldMarkup, loadCatalog, 
     redraw('#seasonPhase', value => { selectedPhase = Number(value); selectedGroup = selectedRound = undefined; });
     redraw('#seasonRound', value => { selectedRound = Number(value); });
     body.querySelector('#seasonPlay')?.addEventListener('click', () =>
-      play(club(next.home), club(next.away), { ...next, year: season.year }, season.clubId, season.difficulty));
+      play(club(next.home), club(next.away), { ...next, year: season.year, campaignId: season.campaignId }, season.clubId, season.difficulty, duration));
+    body.querySelector('#seasonDuration').onchange = event => {
+      const time = Number(event.currentTarget.value);
+      if (SOLO_MATCH_TIMES.includes(time)) change(current => { current.durationSeconds = time; });
+    };
+    body.querySelector('#seasonReset').onclick = () => {
+      if (!confirm('Reiniciar o campeonato? O progresso e o histórico desta campanha serão apagados deste aparelho.')) return;
+      try {
+        const current = read();
+        if (current?.campaignId !== season.campaignId) { render(); return; }
+        localStorage.removeItem(key());
+        selectedTier = selectedGroup = selectedPhase = selectedRound = undefined;
+        unsavedResult = null;
+        notice = '';
+        render();
+      } catch {
+        root.querySelector('#soloSeasonNotice').textContent = 'Não foi possível reiniciar o campeonato.';
+      }
+    };
     body.querySelector('#seasonSave')?.addEventListener('click', () => {
       record(unsavedResult.game, unsavedResult.score);
       render();

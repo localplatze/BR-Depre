@@ -175,6 +175,37 @@ test('IA difícil lê o ângulo na saída e fecha o caminho de um chute de tabel
   }
 });
 
+test('IA difícil mira pelo lado oposto ao movimento do defensor', () => {
+  const state = match(260);
+  state.ball = {x: 290, y: 0, vx: 0, vy: 0};
+  state.positions.red = {team: 'red', x: 395, y: 0, vx: 0, vy: 2};
+  const players = {player: {uid: 'player', team: 'blue', bot: true}, red: {uid: 'red', team: 'red'}};
+  const scenario = {state, players, config: {kind: 'solo', difficulty: 'hard'}};
+  const target = () => {
+    const inputs = new Map();
+    driveSoloPlayers(scenario, mode, inputs, () => {}, 0);
+    return inputs.get('player').goalY;
+  };
+  assert.ok(target() < 0);
+  state.positions.red.vy = -2;
+  assert.ok(target() > 0);
+  delete state.positions.red;
+  assert.equal(target(), 0);
+});
+
+test('IA afasta a bola para fora da própria área mesmo chegando por trás', () => {
+  const state = match(-275);
+  Object.assign(state.positions.player, {stamina: 33, recharge: 0});
+  state.ball = {x: -304, y: 0, vx: -6, vy: 0};
+  const players = {player: {uid: 'player', team: 'blue', bot: true}};
+  const inputs = new Map();
+  const actions = new Map();
+  driveSoloPlayers({state, players, config: {kind: 'solo', difficulty: 'hard'}}, mode, inputs,
+    (uid, kind) => actions.set(uid, {kind, frames: 1}), 0);
+  assert.equal(actions.get('player')?.kind, 'pass');
+  stepMatch(state, mode, inputs, actions, () => {});
+  assert.ok(state.ball.vx > 0);
+});
 test('jogador entra pela boca dos dois gols, bate no fundo e sai pela boca', () => {
   for (const side of [-1, 1]) {
     const state = match(side * (halfX - 7), 0, side * 3);

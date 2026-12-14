@@ -7,9 +7,18 @@ import {
 } from '../admball/solo-season.js';
 import { footballMatchEnded } from '../admball/solo-match.js';
 import { createSoloSeasonView } from '../admball/solo-season-view.js';
+import { createMatchConfig } from '../admball/match-contract.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../admball/brazil-clubs-2026.json', import.meta.url)));
 const random = () => .42;
+
+test('solo aceita cada minuto de um a cinco sem ampliar os tempos online', () => {
+  for (const durationSeconds of [60, 120, 180, 240, 300]) {
+    assert.equal(createMatchConfig({kind: 'solo', durationSeconds}).durationSeconds, durationSeconds);
+  }
+  assert.throws(() => createMatchConfig({kind: 'online', durationSeconds: 60}), RangeError);
+  assert.throws(() => createMatchConfig({kind: 'online', durationSeconds: 240}), RangeError);
+});
 
 test('turno e returno têm 38 rodadas sem repetir mandos', () => {
   const ids = catalog.A.map(club => club.id);

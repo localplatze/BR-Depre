@@ -1,6 +1,7 @@
 export const MATCH_CONFIG_VERSION = 1;
 export const TEAM_SIZES = Object.freeze([1, 2, 3, 4]);
 export const MATCH_TIMES = Object.freeze([120, 180, 300]);
+export const SOLO_MATCH_TIMES = Object.freeze([60, 120, 180, 240, 300]);
 export const MATCH_STATUS = Object.freeze({
   CREATED: 'created',
   WAITING: 'waiting',
@@ -31,7 +32,7 @@ export function createMatchConfig(options = {}) {
   const preset = MATCH_FORMATS[format];
   const defaultTime = teamSize < 3 ? 120 : teamSize === 3 ? 180 : 300;
   const durationSeconds = preset.configurableTime
-    ? requireOption(options.durationSeconds ?? defaultTime, MATCH_TIMES, 'durationSeconds')
+    ? requireOption(options.durationSeconds ?? defaultTime, kind === 'solo' ? SOLO_MATCH_TIMES : MATCH_TIMES, 'durationSeconds')
     : preset.limitSeconds;
 
   return {

@@ -7,7 +7,7 @@ import { drawPitch, pitchBounds } from './pitch-render.js';
 import { PHYSICS, fieldMode, kickoff, stepMatch, actionDirection, canKick } from './physics.js';
 import { createMatchTransport } from './match-transport.js';
 import { playMatchSound, setMatchAudio } from './match-audio.js';
-import { createMatchConfig, MATCH_FORMATS, MATCH_TIMES, TEAM_SIZES } from './match-contract.js';
+import { createMatchConfig, MATCH_FORMATS, MATCH_TIMES, SOLO_MATCH_TIMES, TEAM_SIZES } from './match-contract.js';
 import { driveSoloPlayers, fillBotSlots, footballMatchEnded, soloRoster } from './solo-match.js';
 import { DIVISIONS, shuffled } from './solo-season.js';
 import { createSoloSeasonView } from './solo-season-view.js';
@@ -602,10 +602,10 @@ const soloSeasonView = createSoloSeasonView({
   root, escape: esc, shieldMarkup, loadCatalog: loadBrazilCatalog,
   getUser: () => me.uid,
   back: () => openFootballEntry('solo-modes', '#soloChampionship'),
-  play: (home, away, game, clubId, difficulty) => {
+  play: (home, away, game, clubId, difficulty, durationSeconds) => {
     const playerHome = home.id === clubId;
     const clubs = playerHome ? { blue: home, red: away } : { blue: away, red: home };
-    startSoloMatch(createMatchConfig({ kind: 'solo', difficulty, teamSize: 1 }), randomKickoff(), clubs, { ...game, playerHome });
+    startSoloMatch(createMatchConfig({ kind: 'solo', difficulty, durationSeconds, teamSize: 1 }), randomKickoff(), clubs, { ...game, playerHome });
   },
 });
 
@@ -744,7 +744,7 @@ function renderSoloSetup() {
       </fieldset>
       <fieldset><legend>Formato</legend><div class="solo-formats">${Object.entries(soloFormats).map(([format, label], index) =>
         `<label><input type="radio" name="format" value="${format}" ${format === soloOptions.format ? 'checked' : ''}><span aria-hidden="true">${['◷', '★', '◎', 'ϟ'][index]}</span>${label}</label>`).join('')}</div></fieldset>
-      <div class="solo-settings"><label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label></div>
+      <div class="solo-settings"><label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(SOLO_MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label></div>
       <fieldset><legend>Bola</legend><div class="solo-balls">${Object.entries(ballModels).map(([model, label]) =>
         `<label><input type="radio" name="ballModel" value="${model}" ${model === soloOptions.ballModel ? 'checked' : ''}><span class="ball-preview" data-ball-model="${model}" aria-hidden="true"></span>${label}</label>`).join('')}</div></fieldset>
       <button class="primary" type="submit">Começar partida</button>
@@ -853,6 +853,7 @@ function finishSoloMatch() {
 }
 
 function exitSoloMatch() {
+  if (soloPauseDialog.open) soloPauseDialog.close();
   setMatchAudio(false);
   gameSurface.classList.remove('local-solo');
   root.replaceChildren();
@@ -1986,7 +1987,7 @@ let latestTouch = null, lastInputSend = 0;
 let sprintHeld = false;
 
 function queueAction(uid, kind) {
-  if (Date.now() < roomData.startedAt || !canKick(roomData.state, uid, kind)) return;
+  if (roomData.pausedAt != null || Date.now() < roomData.startedAt || !canKick(roomData.state, uid, kind)) return;
   const now = performance.now();
   if (now - (actionTimes.get(uid) ?? -Infinity) < 130) return;
   actionTimes.set(uid, now);
@@ -1995,7 +1996,8 @@ function queueAction(uid, kind) {
 
 function tick(t) {
   raf = requestAnimationFrame(tick);
-  if (leavingRoom || roomData?.status !== 'playing') return;
+  if (leavingRoom || roomData?.status !== 'playing' || roomData.pausedAt != null) return;
+  if (roomData.localSolo) t -= roomData.pausedDuration ?? 0;
   if (roomData.config && !roomData.localSolo && finalizingMatch === roomId) {
     last = t;
     return;
@@ -2562,7 +2564,42 @@ function makeControlSettingsButton(id) {
   };
   return button;
 }
-if (!duelMode) gameSurface.querySelector('.game-topbar').append(makeControlSettingsButton('matchControlSettings'));
+const soloPauseButton = document.createElement('button');
+soloPauseButton.id = 'soloPause';
+soloPauseButton.type = 'button';
+soloPauseButton.className = 'control-settings-trigger';
+soloPauseButton.setAttribute('aria-label', 'Pausar partida');
+soloPauseButton.title = 'Pausar partida';
+soloPauseButton.innerHTML = '<i aria-hidden="true"></i>';
+const soloPauseDialog = document.createElement('dialog');
+soloPauseDialog.className = 'solo-field-dialog solo-pause-dialog';
+soloPauseDialog.setAttribute('aria-labelledby', 'soloPauseTitle');
+soloPauseDialog.innerHTML = '<form method="dialog"><h2 id="soloPauseTitle">Partida pausada</h2><button class="primary" autofocus>Continuar partida</button></form>';
+if (!duelMode) {
+  const tools = document.createElement('div');
+  tools.className = 'match-topbar-tools';
+  tools.append(soloPauseButton, makeControlSettingsButton('matchControlSettings'));
+  gameSurface.querySelector('.game-topbar').append(tools);
+  document.body.append(soloPauseDialog);
+}
+soloPauseButton.onclick = () => {
+  if (!roomData?.localSolo || roomData.status !== 'playing' || soloPauseDialog.open) return;
+  roomData.pausedAt = performance.now();
+  releaseDirection();
+  sprintHeld = false;
+  sprintPointerId = null;
+  liveActions.clear();
+  setMatchAudio(false);
+  soloPauseDialog.showModal();
+};
+soloPauseDialog.onclose = () => {
+  if (roomData?.pausedAt == null) return;
+  roomData.pausedDuration = (roomData.pausedDuration ?? 0) + performance.now() - roomData.pausedAt;
+  delete roomData.pausedAt;
+  last = 0;
+  setMatchAudio(true);
+  soloPauseButton.focus();
+};
 const pad = document.querySelector('#pad');
 const knob = document.querySelector('#knob');
 let directionTouch = null;
