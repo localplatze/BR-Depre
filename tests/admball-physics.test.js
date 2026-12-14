@@ -100,6 +100,31 @@ test('IA difícil usa power kick em posição de chute e chuta normalmente na sa
   assert.equal(actions.get('red'), 'shot');
 });
 
+test('IA difícil arranca em chance clara e em recuperação mesmo longe do adversário', () => {
+  const players = {
+    blue: {uid: 'blue', team: 'blue', bot: true},
+    red: {uid: 'red', team: 'red'},
+  };
+  const state = {
+    positions: {blue: {x: 50, y: 0, stamina: 100}, red: {x: -240, y: 0}},
+    ball: {x: 280, y: 0, vx: 0, vy: 0},
+  };
+  const config = {kind: 'solo', difficulty: 'hard'};
+  const inputs = new Map();
+  const assess = () => {
+    inputs.clear();
+    driveSoloPlayers({players, state, config}, mode, inputs, () => {}, 0);
+    return inputs.get('blue').sprint;
+  };
+  assert.equal(assess(), true);
+  state.ball.x = 0;
+  assert.equal(assess(), false);
+  state.positions.red.x = 360;
+  state.ball.x = -85;
+  state.ball.vx = -3;
+  assert.equal(assess(), true);
+});
+
 test('jogador entra pela boca dos dois gols, bate no fundo e sai pela boca', () => {
   for (const side of [-1, 1]) {
     const state = match(side * (halfX - 7), 0, side * 3);

@@ -333,6 +333,11 @@
 #soloSetup, .solo-settings { display: grid; gap: 10px; min-width: 0; }
 .solo-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .solo-settings label { min-width: 0; font-size: 12px; font-weight: 750; }
+.solo-club-settings label > span { display: flex; align-items: center; gap: 6px; }
+.solo-club-settings img { width: 23px; height: 23px; object-fit: contain; }
+.solo-club-settings select { flex: 1; min-width: 0; }
+.solo-club-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #b8c9da; font-size: 12px; }
+.solo-club-status:has(span:empty) { display: none; }
 .solo-settings select, .solo-field-dialog select {
   display: block;
   width: 100%;

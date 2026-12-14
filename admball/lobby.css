@@ -1166,6 +1166,67 @@ body { background: linear-gradient(180deg, #071735d9 0%, #071735e8 58%, #071735f
 .match-result > p:last-of-type { display: inline-block; margin: 18px 0 8px; padding: 7px 13px; border: 1px solid #c5f27a55; border-radius: 999px; background: #c5f27a12; color: #d5f6a2; font-weight: 850; }
 .match-result form { margin-top: 8px; }
 .match-result button.primary { min-height: 52px; padding: 0 22px; border-radius: 13px; font-weight: 900; }
+.solo-result {
+  width: min(620px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  background: linear-gradient(#0d2443 10%, #112e50ef 65%, #091a30), url('/admball/lobby-stadium.png') center / cover;
+}
+.solo-result-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(8px, 2vw, 18px);
+  margin-top: 16px;
+  padding: 12px 8px;
+  background: #eaf3ff;
+  color: #102443;
+  border-radius: 12px;
+}
+.solo-result-team { display: grid; justify-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.solo-result-team strong { font-size: clamp(11px, 2.8vw, 16px); line-height: 1.2; }
+.solo-result-crest {
+  width: clamp(38px, 12vw, 76px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.solo-result-initial {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #1a5077;
+  color: #fff;
+  font-size: clamp(22px, 5vw, 36px);
+}
+.solo-result-team.red .solo-result-initial { background: #902f45; }
+.solo-result-digits {
+  display: flex;
+  align-items: center;
+  gap: .15em;
+  min-height: clamp(38px, 12vw, 76px);
+  font: 950 clamp(26px, min(10vw, 12dvh), 68px)/1 Inter, system-ui, sans-serif;
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.solo-result-goals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; text-align: left; }
+.solo-result-goals ul { list-style: none; margin: 0; padding: 0; }
+.solo-result-goals li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(4px, 1.4vw, 8px);
+  min-height: 32px;
+  padding-block: 4px;
+  border-bottom: 1px solid #bcd8ff36;
+  overflow-wrap: anywhere;
+  font-size: clamp(11px, 2.8vw, 14px);
+}
+.solo-result-goals small { display: block; color: #ffb6bf; }
+.solo-result-goals time { color: #c9ddf4; font-variant-numeric: tabular-nums; }
+.solo-goal-icon { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
+.solo-goal-icon img { width: 15px; height: 15px; }
+.own-goal .solo-goal-icon { background: #a4354c; }
 
 @media (max-width: 420px) {
   .game .goal-banner { padding: 10px; }

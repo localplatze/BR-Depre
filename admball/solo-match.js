@@ -98,8 +98,12 @@ export function driveSoloPlayers(match, field, inputs, queueAction, now) {
       const distance = Math.hypot(dx, dy);
       const scale = skill.speed / Math.max(24, distance);
       const contested = opponentDistance < chaseDistance + 65 && opponentDistance > chaseDistance * .55;
-      const recovering = defending && dx * direction < -55;
-      const urgent = chasing ? contested || recovering || (ballX * direction > halfX * .55 && ball.vx * direction > 2)
+      const ballHeadingHome = ball.vx * direction < -1.5 && ballX * direction < 0;
+      const recovering = (defending || ballHeadingHome) && dx * direction < -55;
+      const clearChance = ballX * direction > halfX * .30 && Math.abs(ballY) < halfY * .72
+        && (ballX - body.x) * direction > 0 && ball.vx * direction >= -1
+        && opponentDistance > chaseDistance + 45;
+      const urgent = chasing ? contested || recovering || clearChance
         : player === cover && recovering;
       let sprintUntil = previous?.sprintUntil ?? 0;
       let sprintReady = previous?.sprintReady ?? 0;

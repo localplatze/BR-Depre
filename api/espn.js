@@ -16,6 +16,12 @@ function createUpstreamUrl(query) {
 
   const encodedLeague = encodeURIComponent(league);
 
+  if (resource === 'teams' && ['bra.1', 'bra.2'].includes(league)) {
+    const url = new URL(`${ESPN_SOCCER_API}/${encodedLeague}/teams`);
+    url.searchParams.set('limit', '100');
+    return { url, cacheSeconds: 3600 };
+  }
+
   if (resource === 'team') {
     const teamId = getSingleQueryValue(query.teamId);
     if (typeof teamId !== 'string' || !ID_PATTERN.test(teamId)) {

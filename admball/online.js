@@ -573,6 +573,72 @@ const soloFormats = {
 };
 const soloTurfs = { classic: 'Listras largas', fine: 'Listras finas', plain: 'Gramado uniforme', checker: 'Xadrez', diagonal: 'Diagonal' };
 let soloOptions = { teamSize: 1, difficulty: 'medium', format: 'classic', ballModel: 'classic' };
+const soloLeagues = { 'bra.1': 'Série A', 'bra.2': 'Série B' };
+const soloCatalog = new Map();
+
+async function loadSoloLeague(league) {
+  if (soloCatalog.has(league)) return soloCatalog.get(league);
+  const response = await fetch(`/api/espn?resource=teams&league=${league}`, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('Catálogo ESPN indisponível');
+  const data = await response.json();
+  const clubs = (data.sports?.[0]?.leagues?.[0]?.teams || []).flatMap(({ team }) => {
+    const name = team?.displayName || team?.name;
+    const url = team?.logos?.find(logo => /^https:\/\//i.test(logo.href))?.href;
+    return team?.id && name && url ? [{ id: String(team.id), name, shield: { url } }] : [];
+  }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  if (!clubs.length) throw new Error('Catálogo ESPN vazio');
+  soloCatalog.set(league, clubs);
+  return clubs;
+}
+
+function soloClub(key) {
+  const [league, id] = key?.split(':') || [];
+  return soloCatalog.get(league)?.find(club => club.id === id);
+}
+
+function configureSoloClubs(form) {
+  const blue = form.elements.blueClub;
+  const red = form.elements.redClub;
+  const status = form.querySelector('#soloClubStatus');
+  const retry = form.querySelector('#soloClubRetry');
+  const updateCrests = () => {
+    for (const select of [blue, red]) {
+      const crest = form.querySelector(`[data-club-crest="${select.name}"]`);
+      const club = soloClub(select.value);
+      crest.hidden = !club;
+      if (club) crest.src = club.shield.url;
+      else crest.removeAttribute('src');
+    }
+  };
+  const load = async () => {
+    retry.hidden = true;
+    status.textContent = 'Carregando clubes da ESPN…';
+    const results = await Promise.allSettled(Object.keys(soloLeagues).map(loadSoloLeague));
+    if (!form.isConnected) return;
+    const groups = Object.entries(soloLeagues).map(([league, label]) => {
+      const clubs = soloCatalog.get(league);
+      return clubs ? `<optgroup label="${label}">${clubs.map(club =>
+        `<option value="${league}:${esc(club.id)}">${esc(club.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    for (const select of [blue, red]) {
+      const selected = select.value || soloOptions[select.name];
+      select.innerHTML = `<option value="">${select === blue ? 'Meu time do ADMBall' : 'Vermelho'}</option>${groups}`;
+      if (soloClub(selected)) select.value = selected;
+    }
+    updateCrests();
+    retry.hidden = results.every(result => result.status === 'fulfilled');
+    status.textContent = retry.hidden ? '' : 'Parte do catálogo da ESPN está indisponível.';
+  };
+  for (const select of [blue, red]) select.addEventListener('change', updateCrests);
+  retry.onclick = load;
+  void load();
+}
+
+function soloSideName(match, side) {
+  return match?.soloClubs?.[side]?.name
+    || (match?.localSolo && side === 'blue' ? match.players?.[match.hostUid]?.teamName : '')
+    || teamLabel(side);
+}
 
 function renderSoloSetup() {
   const options = (choices, selected) => Object.entries(choices).map(([value, label]) =>
@@ -591,9 +657,16 @@ function renderSoloSetup() {
     </div>
     <form id="soloSetup">
       <div class="solo-settings">
-        <label>Times<select name="teamSize">${options(Object.fromEntries(TEAM_SIZES.map(size => [size, `${size} × ${size}`])), soloOptions.teamSize)}</select></label>
+        <label>Jogadores por time<select name="teamSize">${options(Object.fromEntries(TEAM_SIZES.map(size => [size, `${size} × ${size}`])), soloOptions.teamSize)}</select></label>
         <label>Dificuldade<select name="difficulty">${options({ easy: 'Fácil', medium: 'Médio', hard: 'Difícil' }, soloOptions.difficulty)}</select></label>
       </div>
+      <fieldset><legend>Clubes</legend>
+        <div class="solo-settings solo-club-settings">
+          <label>Seu time<span><img data-club-crest="blueClub" alt="" hidden><select name="blueClub"><option value="">Meu time do ADMBall</option></select></span></label>
+          <label>Adversário<span><img data-club-crest="redClub" alt="" hidden><select name="redClub"><option value="">Vermelho</option></select></span></label>
+        </div>
+        <div class="solo-club-status"><span id="soloClubStatus" role="status"></span><button type="button" class="secondary" id="soloClubRetry" hidden>Tentar novamente</button></div>
+      </fieldset>
       <fieldset><legend>Formato</legend><div class="solo-formats">${Object.entries(soloFormats).map(([format, label], index) =>
         `<label><input type="radio" name="format" value="${format}" ${format === soloOptions.format ? 'checked' : ''}><span aria-hidden="true">${['◷', '★', '◎', 'ϟ'][index]}</span>${label}</label>`).join('')}</div></fieldset>
       <div class="solo-settings"><label id="soloTime"><span></span><select name="durationSeconds">${options(Object.fromEntries(MATCH_TIMES.map(time => [time, `${time / 60} min`])), soloOptions.durationSeconds ?? 120)}</select></label></div>
@@ -603,6 +676,7 @@ function renderSoloSetup() {
     </form>
   </section>`;
   const form = root.querySelector('#soloSetup');
+  configureSoloClubs(form);
   const updateFormat = () => {
     const format = form.elements.format.value;
     const time = root.querySelector('#soloTime');
@@ -642,6 +716,7 @@ function renderSoloSetup() {
 }
 
 function pickSoloField() {
+  const soloClubs = { blue: soloClub(soloOptions.blueClub), red: soloClub(soloOptions.redClub) };
   const coinFace = crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Cara' : 'Coroa';
   const winner = coinFace === 'Cara' ? 'blue' : 'red';
   const kickoffTeam = otherTeam(winner);
@@ -653,8 +728,8 @@ function pickSoloField() {
   dialog.className = 'solo-field-dialog';
   dialog.innerHTML = `<form>
     <h2>Cara ou coroa</h2>
-    <p>${coinFace} · ${teamLabel(winner)} escolhe o campo.</p>
-    <p>Saída do ${teamLabel(kickoffTeam)}.</p>
+    <p>${coinFace} · ${esc(soloSideName({ soloClubs }, winner))} escolhe o campo.</p>
+    <p>Saída: ${esc(soloSideName({ soloClubs }, kickoffTeam))}.</p>
     ${humanChooses ? `<label>Gramado <select name="turf">${Object.entries(soloTurfs).map(([id, label]) =>
       `<option value="${id}">${label}</option>`).join('')}</select></label>
     <label>Iluminação <select name="lighting"><option value="day">Dia</option><option value="night">Noite</option></select></label>`
@@ -668,21 +743,21 @@ function pickSoloField() {
     event.preventDefault();
     const selected = humanChooses ? Object.fromEntries(new FormData(event.currentTarget)) : field;
     dialog.close();
-    startSoloMatch(createMatchConfig({ ...soloOptions, kind: 'solo', field: selected }), kickoffTeam);
+    startSoloMatch(createMatchConfig({ ...soloOptions, kind: 'solo', field: selected }), kickoffTeam, soloClubs);
   };
   dialog.showModal();
 }
 
-function startSoloMatch(config, kickoffTeam) {
+function startSoloMatch(config, kickoffTeam, soloClubs) {
   const players = soloRoster(me, config);
   roomId = 'local-solo';
   roomData = {
-    localSolo: true, config, players, hostUid: me.uid, status: 'playing',
+    localSolo: true, config, players, soloClubs, hostUid: me.uid, status: 'playing',
     teamSize: config.teamSize, duration: config.durationSeconds, ballModel: config.ballModel,
     startedAt: Date.now(),
     state: {
       positions: kickoff(players, fieldMode(config.field.size), kickoffTeam), ball: { x: 0, y: 0, vx: 0, vy: 0 },
-      score: [0, 0], countdown: 3, kickoffTeam, kickoffTime: 7, clock: config.durationSeconds,
+      score: [0, 0], goals: [], countdown: 3, kickoffTeam, kickoffTime: 7, clock: config.durationSeconds,
     },
   };
   liveActions.clear();
@@ -1749,7 +1824,8 @@ function updateScoreIdentities() {
   const players = Object.values(roomData.players || {}).filter(player => !player.spectator);
   for (const [team, id] of [['blue', 'scoreBlueIdentity'], ['red', 'scoreRedIdentity']]) {
     const target = document.getElementById(id);
-    const player = roomData.teamSize === 1 ? players.find(member => member.team === team) : null;
+    const club = roomData.soloClubs?.[team];
+    const player = club || (roomData.teamSize === 1 ? players.find(member => member.team === team) : null);
     const label = teamLabel(team);
     const name = player?.teamName || player?.name || label;
     if (websitePenalty) {
@@ -1758,10 +1834,10 @@ function updateScoreIdentities() {
         target._scoreIdentity = signature;
         const crest = player?.shield ? shieldMarkup(player, 'score-crest') : '';
         target.innerHTML = crest + `<span class="penalty-team-name">${esc(name)}</span>`;
-        target.title = name;
       }
     } else target.innerHTML = (player?.shield && shieldMarkup(player, 'score-crest')) || label;
     target.setAttribute('aria-label', name);
+    target.title = name;
   }
 }
 
@@ -1775,7 +1851,7 @@ function showGoalCard(event) {
   const avatar = scorer && avatarImageUrl(scorer);
   const face = avatar ? `<img class="goal-avatar" src="${avatar}" alt="">`
     : scorer?.shield ? shieldMarkup(scorer, 'goal-avatar goal-crest') : '';
-  const name = scorer?.name || teamLabel(team);
+  const name = scorer?.name || soloSideName(roomData, team);
   const tally = (roomData.state?.score || [0, 0]).join(' — ');
   banner.className = `goal-banner ${team}`;
   banner.innerHTML = `<div class="goal-flash"><span class="goal-kicker">${event.ownGoal ? 'GOL CONTRA' : 'GOL'}</span><strong>${event.ownGoal ? 'Ponto para o adversário' : 'GOOOL!'}</strong></div>
@@ -1791,11 +1867,11 @@ function showFullTimeCard(match) {
   const banner = document.querySelector('#goalBanner');
   if (!banner) return;
   const [blue, red] = finalScore(match);
-  const winner = blue === red ? 'Empate' : `${teamLabel(blue > red ? 'blue' : 'red')} venceu`;
+  const winner = blue === red ? 'Empate' : `${soloSideName(match, blue > red ? 'blue' : 'red')} venceu`;
   banner.className = 'goal-banner final';
   banner.innerHTML = `<div class="goal-flash"><span class="goal-kicker">APITO FINAL</span><strong>Partida encerrada</strong></div>
-    <div class="goal-row final-score-row"><span class="final-team blue">Azul <b>${blue}</b></span>
-      <span class="final-score-divider">—</span><span class="final-team red">Vermelho <b>${red}</b></span></div>
+    <div class="goal-row final-score-row"><span class="final-team blue">${esc(soloSideName(match, 'blue'))} <b>${blue}</b></span>
+      <span class="final-score-divider">—</span><span class="final-team red">${esc(soloSideName(match, 'red'))} <b>${red}</b></span></div>
     <div class="final-winner">${escapeHtml(winner)}</div>`;
   clearTimeout(goalBannerTimer);
   requestAnimationFrame(() => banner.classList.add('show'));
@@ -1804,7 +1880,7 @@ function showFullTimeCard(match) {
 
 let endSequenceRoom = null;
 async function showEndSequence(match, onReturn) {
-  const sequenceId = roomId || String(match.finishedAt || 'solo-match');
+  const sequenceId = match.localSolo ? match : roomId || String(match.finishedAt);
   if (endSequenceRoom === sequenceId || document.querySelector('#matchResult')) return;
   endSequenceRoom = sequenceId;
   cancelAnimationFrame(raf);
@@ -1923,6 +1999,11 @@ function tick(t) {
           id: crypto.randomUUID(), team, scorerUid: latestTouch?.uid,
           assistUid: ownGoal ? null : latestTouch?.assistUid, ownGoal,
         };
+        if (roomData.localSolo) {
+          const overtime = state.overtime ? MATCH_FORMATS[roomData.config.format].overtimeSeconds : 0;
+          const elapsed = Math.max(0, roomData.duration + overtime - state.clock);
+          state.goals.push({ team, scorer: players[goalEvent.scorerUid]?.name, ownGoal, elapsed });
+        }
         goalPause = 150;
         liveActions.clear();
         writeState({ goalEvent });
@@ -2153,7 +2234,7 @@ function paintKickoffAndAim(state, mine, mode) {
   const status = document.querySelector('#kickoffStatus');
   const aim = document.querySelector('#shotGuide');
   const text = state.kickoffTeam && !state.countdown
-    ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída do ' + teamLabel(state.kickoffTeam) + ' · ' + Math.ceil(state.kickoffTime ?? 7) + 's'
+    ? (state.coinFace ? state.coinFace + ' · ' : '') + 'Saída: ' + soloSideName(roomData, state.kickoffTeam) + ' · ' + Math.ceil(state.kickoffTime ?? 7) + 's'
     : '';
   if (status.textContent !== text) status.textContent = text;
   aim.parentElement.dataset.kickoffDefender = state.kickoffTeam ? otherTeam(state.kickoffTeam) : '';
@@ -2180,13 +2261,39 @@ function finalScore(match) {
   });
 }
 
+function soloResultMarkup(match, blue, red) {
+  const identity = side => {
+    const club = match.soloClubs?.[side];
+    const player = club || (side === 'blue' ? match.players[match.hostUid] : null);
+    const name = soloSideName(match, side);
+    const crest = player?.shield ? shieldMarkup(player, 'solo-result-crest')
+      : `<span class="solo-result-crest solo-result-initial" aria-hidden="true">${esc(name.slice(0, 1))}</span>`;
+    return `<div class="solo-result-team ${side}">${crest}<strong>${esc(name)}</strong></div>`;
+  };
+  const goals = side => {
+    const events = (match.state.goals || []).filter(goal => goal.team === side);
+    return events.map(goal => `<li class="${goal.ownGoal ? 'own-goal' : ''}">
+      <span class="solo-goal-icon"><img src="/admball/ball-classic.svg" alt="${goal.ownGoal ? '' : 'Gol'}"></span>
+      <span>${esc(goal.scorer || 'Autor desconhecido')}${goal.ownGoal ? '<small>Gol contra</small>' : ''}</span>
+      <time>${fmt(Math.floor(goal.elapsed))}</time></li>`).join('');
+  };
+  const blueGoals = goals('blue'), redGoals = goals('red');
+  return `<div class="solo-result-score">
+    ${identity('blue')}<div class="solo-result-digits" aria-label="Azul ${blue}, Vermelho ${red}">${blue}<span>–</span>${red}</div>${identity('red')}
+    </div>
+    ${blueGoals || redGoals ? `<div class="solo-result-goals">
+      <ul aria-label="Gols para ${esc(soloSideName(match, 'blue'))}">${blueGoals}</ul>
+      <ul aria-label="Gols para ${esc(soloSideName(match, 'red'))}">${redGoals}</ul>
+    </div>` : ''}`;
+}
+
 function showMatchResult(match, onReturn) {
   if (document.querySelector('#matchResult')) return;
   const [blue, red] = finalScore(match);
   const byForfeit = match.tournamentOutcome?.forfeitedBy;
   const winningSide = match.tournamentOutcome?.winner === match.hostUid ? 'blue' : 'red';
   const winner = byForfeit ? teamLabel(winningSide) + ' venceu por desistência'
-    : blue === red ? 'Empate' : teamLabel(blue > red ? 'blue' : 'red') + ' venceu';
+    : blue === red ? 'Empate' : soloSideName(match, blue > red ? 'blue' : 'red') + ' venceu';
   const team = (side, score) => {
     const roster = match.resultTeams?.[side] ?? Object.values(match.players || {})
       .filter(player => !player.spectator && player.team === side).map(player => player.name);
@@ -2196,11 +2303,12 @@ function showMatchResult(match, onReturn) {
   const dialog = document.createElement('dialog');
   dialog.id = 'matchResult';
   dialog.className = 'match-card match-result dialog';
+  if (match.localSolo) dialog.classList.add('solo-result');
   dialog.setAttribute('aria-labelledby', 'matchResultTitle');
   dialog.innerHTML = `<h2 id="matchResultTitle">Fim de jogo</h2>
-    <div class="match-result-score">${team('blue', blue)}${team('red', red)}</div>
+    ${match.localSolo ? soloResultMarkup(match, blue, red) : `<div class="match-result-score">${team('blue', blue)}${team('red', red)}</div>`}
     ${match.seriesResults?.length ? `<p>${match.seriesResults.map(([a, b], i) => `Jogo ${i + 1}: ${a} × ${b}`).join(' · ')}</p>` : ''}
-    <p>${winner}</p><form method="dialog"><button class="primary">${match.localSolo ? 'Voltar à configuração' : onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
+    <p>${esc(winner)}</p><form method="dialog"><button class="primary">${match.localSolo ? 'Voltar à configuração' : onReturn ? (match.tournamentId ? 'Voltar à chave' : 'Voltar ao lobby') : 'Fechar resultado'}</button></form>`;
   dialog.addEventListener('close', () => {
     dialog.remove();
     onReturn?.();
